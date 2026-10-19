@@ -2,7 +2,29 @@
 
 Website and admin panel for Sabrina Turizm, a boutique travel agency offering private tours, hotel stays and chauffeur services across Türkiye.
 
-Live site: [sabrinaturizm.com](https://sabrinaturizm.com)
+[![Next.js](https://img.shields.io/badge/Next.js-16-black?logo=next.js&logoColor=white)](https://nextjs.org)
+[![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)](https://react.dev)
+[![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org)
+[![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-v4-06B6D4?logo=tailwindcss&logoColor=white)](https://tailwindcss.com)
+[![Supabase](https://img.shields.io/badge/Supabase-Postgres%20%7C%20Auth%20%7C%20Storage-3FCF8E?logo=supabase&logoColor=white)](https://supabase.com)
+[![Deployed on Vercel](https://img.shields.io/badge/Deployed%20on-Vercel-black?logo=vercel&logoColor=white)](https://vercel.com)
+
+**Live site:** [sabrinaturizm.com](https://sabrinaturizm.com)
+
+---
+
+## Contents
+
+- [Features](#features)
+- [Tech stack](#tech-stack)
+- [Getting started](#getting-started)
+- [Environment variables](#environment-variables)
+- [Scripts](#scripts)
+- [Project structure](#project-structure)
+- [Admin access](#admin-access)
+- [Deployment](#deployment)
+
+---
 
 ## Features
 
@@ -13,6 +35,8 @@ Live site: [sabrinaturizm.com](https://sabrinaturizm.com)
 - Currency switcher (9 currencies) with live exchange rates (`/api/rates`)
 - 10 languages through next-intl: English, Turkish, Arabic (RTL), Spanish, Italian, French, German, Russian, Chinese and Japanese
 - Admin panel for site copy, packages, hotels, transportation, translations and vouchers, with AI-assisted translation
+
+---
 
 ## Tech stack
 
@@ -27,6 +51,8 @@ Live site: [sabrinaturizm.com](https://sabrinaturizm.com)
 | PDF             | @react-pdf/renderer                  |
 | Tests           | Vitest                               |
 | Deployment      | Vercel                               |
+
+---
 
 ## Getting started
 
@@ -60,6 +86,8 @@ Create `.env.local` in the repo root:
 | `GROQ_API_KEY` | no | AI translation in the admin panel |
 | `EXCHANGE_RATES_URL`, `EXCHANGE_RATES_FALLBACK_URL` | no | Override the default exchange rate sources |
 
+---
+
 ## Scripts
 
 | Command | What it does |
@@ -71,9 +99,11 @@ Create `.env.local` in the repo root:
 | `npm test` | Unit tests (Vitest) |
 | `npm run seed` | Seed Supabase with sample data |
 
+---
+
 ## Project structure
 
-```
+```text
 src/
   app/
     [locale]/(public)/  Public pages (home, tours, packages, hotels, regions, transportation, legal)
@@ -82,15 +112,21 @@ src/
   components/           UI, grouped by page and feature
   i18n/                 Locales, routing and currencies
   lib/                  Supabase clients, data access and helpers
+  styles/               Global styles and Tailwind theme
+  types/                Shared TypeScript types
   proxy.ts              Locale routing and admin auth guard
 messages/               Translation files, one per locale
 supabase/               Schema, migrations and setup notes
 scripts/seed.ts         One-time data seeder
 ```
 
+---
+
 ## Admin access
 
 Create a user in Supabase (Authentication, Users, Add user), then sign in at `/admin/login`.
+
+---
 
 ## Deployment
 
