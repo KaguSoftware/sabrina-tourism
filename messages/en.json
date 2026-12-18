@@ -469,7 +469,8 @@
       "signingIn": "Signing in…",
       "invalid": "Invalid credentials. Try again.",
       "validEmail": "Enter a valid email address",
-      "passwordRequired": "Password is required"
+      "passwordRequired": "Password is required",
+      "notAllowed": "This account does not have admin access."
     },
     "formLabels": {
       "name": "Name",

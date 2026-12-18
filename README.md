@@ -124,7 +124,15 @@ scripts/seed.ts         One-time data seeder
 
 ## Admin access
 
-Create a user in Supabase (Authentication, Users, Add user), then sign in at `/admin/login`.
+Only accounts listed in the `public.admin_users` table can use the admin panel or write data. Being signed in is not enough: `src/proxy.ts`, every admin Server Action and the database's RLS write policies all check the `public.is_admin()` function (see `supabase/migrations/20261218_admin_allowlist.sql`).
+
+To add an admin:
+
+1. Create the user in Supabase (Authentication, Users, Add user).
+2. In the SQL editor, run `insert into public.admin_users (email) values ('name@example.com');` with the email in lower case.
+3. Sign in at `/admin/login`.
+
+Remove someone with `delete from public.admin_users where email = 'name@example.com';`. Keep public sign-ups turned off in Supabase (Authentication, Sign In / Providers, "Allow new users to sign up").
 
 ---
 

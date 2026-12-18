@@ -466,7 +466,8 @@
       "signingIn": "Giriş yapılıyor…",
       "invalid": "Bilgiler geçersiz. Tekrar dene.",
       "validEmail": "Geçerli bir e-posta adresi gir",
-      "passwordRequired": "Şifre gerekli"
+      "passwordRequired": "Şifre gerekli",
+      "notAllowed": "Bu hesabın yönetici erişimi yok."
     },
     "formLabels": {
       "name": "Ad",

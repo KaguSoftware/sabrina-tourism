@@ -1,13 +1,12 @@
 "use server";
 
 import { updateTag } from "next/cache";
-import { createServiceClient, createServerClient } from "@/lib/supabase/server";
+import { createServiceClient } from "@/lib/supabase/server";
+import { requireAdmin } from "@/lib/admin/auth";
 
+// Signed in AND on the admin allowlist (see lib/admin/auth.ts).
 async function requireAuth(): Promise<{ error?: string }> {
-  const supabase = await createServerClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return { error: "Unauthorized" };
-  return {};
+  return requireAdmin();
 }
 import { saveSiteContentData } from "@/lib/db/site-content";
 import { tags } from "@/lib/cache/tags";

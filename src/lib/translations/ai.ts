@@ -1,6 +1,7 @@
 "use server";
 
 import Groq from "groq-sdk";
+import { requireAdmin } from "@/lib/admin/auth";
 import { LOCALES, LOCALE_NAMES } from "@/i18n/locales";
 
 function extractJson(text: string): string {
@@ -23,6 +24,10 @@ export async function translateContentBatch(
   fields: Record<string, string>,
   context: string
 ): Promise<{ result?: Record<string, Record<ContentLocale, string>>; error?: string }> {
+  // Server Actions are public endpoints: without this, anyone could spend the Groq quota.
+  const auth = await requireAdmin();
+  if (auth.error) return { error: auth.error };
+
   const apiKey = process.env.GROQ_API_KEY;
   if (!apiKey) return { error: "GROQ_API_KEY is not set in .env.local" };
 

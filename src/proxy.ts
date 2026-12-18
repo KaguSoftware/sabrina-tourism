@@ -4,6 +4,8 @@ import { createServerClient } from "@supabase/ssr";
 import createIntlMiddleware from "next-intl/middleware";
 import { routing } from "./i18n/routing";
 import { DEFAULT_LOCALE, LOCALES } from "./i18n/locales";
+import { decideAdminRoute } from "./lib/admin/access";
+import { isAdminSession } from "./lib/admin/is-admin";
 
 const intlProxy = createIntlMiddleware(routing);
 const INTL_LOCALE_HEADER = "X-NEXT-INTL-LOCALE";
@@ -83,12 +85,31 @@ export async function proxy(request: NextRequest) {
       data: { user },
     } = await supabase.auth.getUser();
 
-    if (!user && pathname !== "/admin/login") {
-      return NextResponse.redirect(new URL("/admin/login", request.url));
+    // Being signed in is not enough: the account must be on the admin
+    // allowlist (public.admin_users, checked by the is_admin() SQL function).
+    const isAdmin = user ? await isAdminSession(supabase) : false;
+    const decision = decideAdminRoute({ pathname, hasUser: !!user, isAdmin });
+
+    // Carry any refreshed or cleared auth cookies over to a redirect.
+    const redirectTo = (url: URL) => {
+      const redirect = NextResponse.redirect(url);
+      for (const cookie of response.cookies.getAll()) {
+        redirect.cookies.set(cookie);
+      }
+      return redirect;
+    };
+
+    if (decision.kind === "redirect") {
+      return redirectTo(new URL(decision.to, request.url));
     }
 
-    if (user && pathname === "/admin/login") {
-      return NextResponse.redirect(new URL("/admin", request.url));
+    if (decision.kind === "deny") {
+      await supabase.auth.signOut();
+      if (decision.redirect) {
+        const url = new URL("/admin/login", request.url);
+        url.searchParams.set("error", "not_allowed");
+        return redirectTo(url);
+      }
     }
 
     return response;

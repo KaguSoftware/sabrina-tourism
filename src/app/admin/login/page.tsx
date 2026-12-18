@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useForm } from "react-hook-form";
@@ -8,6 +8,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { AlertCircle, Eye, EyeOff } from "lucide-react";
 import { createBrowserClient } from "@/lib/supabase/browser";
+import { isAdminSession } from "@/lib/admin/is-admin";
 import { Kicker } from "@/components/primitives/Kicker/Kicker";
 import { GoldUnderlineHeading } from "@/components/primitives/GoldUnderlineHeading/GoldUnderlineHeading";
 import { AdminLocaleSwitcher } from "@/components/admin/AdminLocaleSwitcher/AdminLocaleSwitcher";
@@ -27,6 +28,13 @@ export default function AdminLoginPage() {
   const router = useRouter();
   const [serverError, setServerError] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState(false);
+
+  // src/proxy.ts sends signed-in accounts that are not on the admin
+  // allowlist back here with ?error=not_allowed (and signs them out).
+  useEffect(() => {
+    const error = new URLSearchParams(window.location.search).get("error");
+    if (error === "not_allowed") setServerError(t("login.notAllowed"));
+  }, [t]);
 
   const {
     register,
@@ -51,6 +59,14 @@ export default function AdminLoginPage() {
 
     if (error) {
       setServerError(t("login.invalid"));
+      return;
+    }
+
+    // Right password but not on the admin allowlist: sign straight back out.
+    // (src/proxy.ts enforces this anyway; this just shows the message.)
+    if (!(await isAdminSession(supabase))) {
+      await supabase.auth.signOut();
+      setServerError(t("login.notAllowed"));
       return;
     }
 

@@ -1,15 +1,14 @@
 import { renderVoucherPdf } from "@/lib/pdf/render";
 import { voucherSchema } from "@/app/admin/(authed)/vouchers/schema";
-import { createServerClient } from "@/lib/supabase/server";
+import { requireAdmin } from "@/lib/admin/auth";
 
 export const runtime = "nodejs";
 
 export async function POST(req: Request) {
   // Admin-only — the route lives outside the (authed) layout's redirect guard,
   // so we re-check the session here to keep voucher generation private.
-  const supabase = await createServerClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) {
+  const auth = await requireAdmin();
+  if (auth.error) {
     return new Response("Unauthorized", { status: 401 });
   }
 

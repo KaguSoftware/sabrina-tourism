@@ -4,13 +4,11 @@ import { updateTag } from "next/cache";
 import fs from "fs/promises";
 import path from "path";
 import Groq from "groq-sdk";
-import { createServerClient } from "@/lib/supabase/server";
+import { requireAdmin } from "@/lib/admin/auth";
 
+// Signed in AND on the admin allowlist (see lib/admin/auth.ts).
 async function requireAuth(): Promise<{ error?: string }> {
-  const supabase = await createServerClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return { error: "Unauthorized" };
-  return {};
+  return requireAdmin();
 }
 
 function extractJson(text: string): string {

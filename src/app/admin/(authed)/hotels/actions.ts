@@ -1,17 +1,16 @@
 "use server";
 import { updateTag } from "next/cache";
-import { createServiceClient, createServerClient } from "@/lib/supabase/server";
+import { createServiceClient } from "@/lib/supabase/server";
+import { requireAdmin } from "@/lib/admin/auth";
 import { tags } from "@/lib/cache/tags";
 import { REGIONS } from "@/lib/packages/constants";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function db(): any { return createServiceClient(); }
 
+// Signed in AND on the admin allowlist (see lib/admin/auth.ts).
 async function requireAuth(): Promise<{ error?: string }> {
-  const supabase = await createServerClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return { error: "Unauthorized" };
-  return {};
+  return requireAdmin();
 }
 
 function revalidateAll(regions?: ReadonlyArray<string | null | undefined>) {

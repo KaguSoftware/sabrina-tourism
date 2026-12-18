@@ -1,6 +1,7 @@
 "use server";
 import { updateTag } from "next/cache";
-import { createServiceClient, createServerClient } from "@/lib/supabase/server";
+import { createServiceClient } from "@/lib/supabase/server";
+import { requireAdmin } from "@/lib/admin/auth";
 import { tags } from "@/lib/cache/tags";
 
 function revalidateAll(slug?: string) {
@@ -16,11 +17,9 @@ function db(): any { return createServiceClient(); }
 /** A child row read back from Supabase, keyed by its own id and parent id. */
 type ChildRow = { id: string; package_id: string } & Record<string, unknown>;
 
+// Signed in AND on the admin allowlist (see lib/admin/auth.ts).
 async function requireAuth(): Promise<{ error?: string }> {
-  const supabase = await createServerClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return { error: "Unauthorized" };
-  return {};
+  return requireAdmin();
 }
 
 export async function reorderPremadePackages(orderedIds: string[]): Promise<{ error?: string }> {

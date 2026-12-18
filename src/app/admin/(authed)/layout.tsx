@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { Toaster } from "sonner";
 import { createServerClient } from "@/lib/supabase/server";
+import { isAdminSession } from "@/lib/admin/is-admin";
 import { AdminSidebar } from "@/components/admin/AdminSidebar/AdminSidebar";
 
 // Note: `force-dynamic` removed — auth is already enforced at the edge by
@@ -21,6 +22,12 @@ export default async function AuthedAdminLayout({
 
   if (!user) {
     redirect("/admin/login");
+  }
+
+  // Second line of defence behind src/proxy.ts: signed-in accounts that are
+  // not on the admin allowlist never see the admin UI.
+  if (!(await isAdminSession(supabase))) {
+    redirect("/admin/login?error=not_allowed");
   }
 
   const email = user.email ?? "";
