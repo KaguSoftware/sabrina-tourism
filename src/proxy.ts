@@ -4,6 +4,7 @@ import { createServerClient } from "@supabase/ssr";
 import createIntlMiddleware from "next-intl/middleware";
 import { routing } from "./i18n/routing";
 import { DEFAULT_LOCALE, LOCALES } from "./i18n/locales";
+import { isAdmin } from "./lib/admin/is-admin";
 
 const intlProxy = createIntlMiddleware(routing);
 const INTL_LOCALE_HEADER = "X-NEXT-INTL-LOCALE";
@@ -83,11 +84,11 @@ export async function proxy(request: NextRequest) {
       data: { user },
     } = await supabase.auth.getUser();
 
-    if (!user && pathname !== "/admin/login") {
+    if (!isAdmin(user) && pathname !== "/admin/login") {
       return NextResponse.redirect(new URL("/admin/login", request.url));
     }
 
-    if (user && pathname === "/admin/login") {
+    if (isAdmin(user) && pathname === "/admin/login") {
       return NextResponse.redirect(new URL("/admin", request.url));
     }
 

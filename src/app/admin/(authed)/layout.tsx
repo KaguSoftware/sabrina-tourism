@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { Toaster } from "sonner";
 import { createServerClient } from "@/lib/supabase/server";
+import { isAdmin } from "@/lib/admin/is-admin";
 import { AdminSidebar } from "@/components/admin/AdminSidebar/AdminSidebar";
 
 // Note: `force-dynamic` removed — auth is already enforced at the edge by
@@ -19,7 +20,7 @@ export default async function AuthedAdminLayout({
     data: { user },
   } = await supabase.auth.getUser();
 
-  if (!user) {
+  if (!user || !isAdmin(user)) {
     redirect("/admin/login");
   }
 

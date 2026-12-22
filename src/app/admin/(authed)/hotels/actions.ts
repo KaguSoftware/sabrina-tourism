@@ -1,18 +1,12 @@
 "use server";
 import { updateTag } from "next/cache";
-import { createServiceClient, createServerClient } from "@/lib/supabase/server";
+import { createServiceClient } from "@/lib/supabase/server";
 import { tags } from "@/lib/cache/tags";
 import { REGIONS } from "@/lib/packages/constants";
+import { requireAdmin } from "@/lib/admin/auth";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function db(): any { return createServiceClient(); }
-
-async function requireAuth(): Promise<{ error?: string }> {
-  const supabase = await createServerClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return { error: "Unauthorized" };
-  return {};
-}
 
 function revalidateAll(regions?: ReadonlyArray<string | null | undefined>) {
   updateTag(tags.hotels.all());
@@ -32,7 +26,7 @@ function revalidateAllRegions() {
 }
 
 export async function reorderHotels(orderedIds: string[]): Promise<{ error?: string }> {
-  const auth = await requireAuth(); if (auth.error) return auth;
+  const auth = await requireAdmin(); if (auth.error) return auth;
   const supabase = db();
   // Plain UPDATEs: upsert would INSERT first and trip NOT NULL columns (slug, name, ...).
   const results = await Promise.all(
@@ -47,7 +41,7 @@ export async function reorderHotels(orderedIds: string[]): Promise<{ error?: str
 }
 
 export async function setHotelPublished(id: string, isPublished: boolean): Promise<{ error?: string }> {
-  const auth = await requireAuth(); if (auth.error) return auth;
+  const auth = await requireAdmin(); if (auth.error) return auth;
   const supabase = db();
   const { data: prev } = await supabase.from("hotels").select("region").eq("id", id).maybeSingle();
   const { error } = await supabase.from("hotels").update({ is_published: isPublished }).eq("id", id);
@@ -57,7 +51,7 @@ export async function setHotelPublished(id: string, isPublished: boolean): Promi
 }
 
 export async function deleteHotel(id: string): Promise<{ error?: string }> {
-  const auth = await requireAuth(); if (auth.error) return auth;
+  const auth = await requireAdmin(); if (auth.error) return auth;
   const supabase = db();
   const { data: prev } = await supabase.from("hotels").select("region").eq("id", id).maybeSingle();
   const { error } = await supabase.from("hotels").delete().eq("id", id);
@@ -67,7 +61,7 @@ export async function deleteHotel(id: string): Promise<{ error?: string }> {
 }
 
 export async function duplicateHotel(id: string): Promise<{ error?: string; newId?: string }> {
-  const auth = await requireAuth(); if (auth.error) return auth;
+  const auth = await requireAdmin(); if (auth.error) return auth;
   const supabase = db();
   const { data: h, error: e } = await supabase
     .from("hotels")

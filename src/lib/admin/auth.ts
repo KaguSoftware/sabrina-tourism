@@ -1,4 +1,5 @@
 import { createServerClient } from "@/lib/supabase/server";
+import { isAdmin } from "@/lib/admin/is-admin";
 
 export async function requireAdmin(): Promise<{ error?: string }> {
   const supabase = await createServerClient();
@@ -6,6 +7,6 @@ export async function requireAdmin(): Promise<{ error?: string }> {
     data: { user },
   } = await supabase.auth.getUser();
 
-  if (!user) return { error: "Unauthorized" };
+  if (!isAdmin(user)) return { error: "Unauthorized" };
   return {};
 }

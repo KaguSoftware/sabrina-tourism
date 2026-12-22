@@ -8,6 +8,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { AlertCircle, Eye, EyeOff } from "lucide-react";
 import { createBrowserClient } from "@/lib/supabase/browser";
+import { isAdmin } from "@/lib/admin/is-admin";
 import { Kicker } from "@/components/primitives/Kicker/Kicker";
 import { GoldUnderlineHeading } from "@/components/primitives/GoldUnderlineHeading/GoldUnderlineHeading";
 import { AdminLocaleSwitcher } from "@/components/admin/AdminLocaleSwitcher/AdminLocaleSwitcher";
@@ -44,12 +45,18 @@ export default function AdminLoginPage() {
   async function onSubmit(values: FormValues) {
     setServerError(null);
     const supabase = createBrowserClient();
-    const { error } = await supabase.auth.signInWithPassword({
+    const { data, error } = await supabase.auth.signInWithPassword({
       email: values.email,
       password: values.password,
     });
 
     if (error) {
+      setServerError(t("login.invalid"));
+      return;
+    }
+
+    if (!isAdmin(data.user)) {
+      await supabase.auth.signOut();
       setServerError(t("login.invalid"));
       return;
     }

@@ -27,3 +27,7 @@ npm run seed
 ```
 
 The seed script (`scripts/seed.ts`) reads the static data files and inserts all packages, itinerary days, tiers, gallery images, inclusions, airports, vehicles, and site content rows.
+
+## Admin access
+
+Only users with `app_metadata.role = "admin"` can use the admin panel or write data. After the schema and migrations, follow the steps at the top of `migrations/20261222_require_admin_role.sql`, and turn off new user signups under **Authentication** in the dashboard.

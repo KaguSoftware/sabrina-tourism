@@ -4,14 +4,6 @@ import { updateTag } from "next/cache";
 import fs from "fs/promises";
 import path from "path";
 import Groq from "groq-sdk";
-import { createServerClient } from "@/lib/supabase/server";
-
-async function requireAuth(): Promise<{ error?: string }> {
-  const supabase = await createServerClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return { error: "Unauthorized" };
-  return {};
-}
 
 function extractJson(text: string): string {
   const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/);
@@ -25,6 +17,7 @@ function extractJson(text: string): string {
 import { LOCALES, LOCALE_NAMES, type Locale } from "@/i18n/locales";
 import { tags } from "@/lib/cache/tags";
 import { loadAllUIMessages, saveUIMessages, saveAllUIMessages } from "@/lib/db/ui-translations";
+import { requireAdmin } from "@/lib/admin/auth";
 
 // Keep this for seeding only
 function messagesPath(locale: string) {
@@ -35,7 +28,7 @@ export async function loadAllMessages(): Promise<{
   data?: Record<Locale, Record<string, unknown>>;
   error?: string;
 }> {
-  const auth = await requireAuth();
+  const auth = await requireAdmin();
   if (auth.error) return { error: "Unauthorized" };
 
   // Try DB first. A failed query must not fall back to the JSON files:
@@ -64,7 +57,7 @@ export async function saveMessages(
   locale: Locale,
   messages: Record<string, unknown>
 ): Promise<{ error?: string }> {
-  const auth = await requireAuth();
+  const auth = await requireAdmin();
   if (auth.error) return auth;
 
   if (!LOCALES.includes(locale)) return { error: "Invalid locale" };
@@ -77,7 +70,7 @@ export async function saveMessages(
 export async function saveAllMessages(
   allMessages: Record<Locale, Record<string, unknown>>
 ): Promise<{ error?: string }> {
-  const auth = await requireAuth();
+  const auth = await requireAdmin();
   if (auth.error) return auth;
 
   const { error } = await saveAllUIMessages(allMessages);
@@ -90,7 +83,7 @@ export async function saveAllMessages(
 
 // Seed action — populates locales missing from the DB, never overwrites existing rows
 export async function seedTranslationsFromFiles(): Promise<{ error?: string }> {
-  const auth = await requireAuth();
+  const auth = await requireAdmin();
   if (auth.error) return auth;
 
   const all: Record<string, Record<string, unknown>> = {};
@@ -115,7 +108,7 @@ export async function translateWithAI(
   values: Record<string, string>,
   targetLocale: Locale
 ): Promise<{ result?: Record<string, string>; error?: string }> {
-  const auth = await requireAuth(); if (auth.error) return auth;
+  const auth = await requireAdmin(); if (auth.error) return auth;
   const apiKey = process.env.GROQ_API_KEY;
   if (!apiKey) return { error: "GROQ_API_KEY is not set in .env.local" };
 
@@ -168,7 +161,7 @@ export async function translateAllLocalesWithAI(
   failed?: Locale[];
   error?: string;
 }> {
-  const auth = await requireAuth(); if (auth.error) return auth;
+  const auth = await requireAdmin(); if (auth.error) return auth;
   const apiKey = process.env.GROQ_API_KEY;
   if (!apiKey) return { error: "GROQ_API_KEY is not set in .env.local" };
 

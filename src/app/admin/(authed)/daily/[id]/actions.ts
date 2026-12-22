@@ -1,18 +1,12 @@
 "use server";
 import { updateTag } from "next/cache";
-import { createServiceClient, createServerClient } from "@/lib/supabase/server";
+import { createServiceClient } from "@/lib/supabase/server";
 import { tags } from "@/lib/cache/tags";
 import { slugify } from "@/lib/utils/slug";
 import { DailySchema, type DailyFormValues } from "./schema";
 import { replaceChildren } from "@/lib/admin/replace-children";
 import { carryTranslations } from "@/lib/admin/carry-translations";
-
-async function requireAuth(): Promise<{ error?: string }> {
-  const supabase = await createServerClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return { error: "Unauthorized" };
-  return {};
-}
+import { requireAdmin } from "@/lib/admin/auth";
 
 function revalidateAll(slug?: string) {
   updateTag(tags.daily.admin());
@@ -35,7 +29,7 @@ async function findUniqueSlug(supabase: any, table: string, baseSlug: string, ex
 }
 
 export async function saveDailyPackage(payload: DailyFormValues): Promise<{ error?: string; id?: string }> {
-  const auth = await requireAuth(); if (auth.error) return auth;
+  const auth = await requireAdmin(); if (auth.error) return auth;
   const parsed = DailySchema.safeParse(payload);
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Validation failed" };
   const data = parsed.data;

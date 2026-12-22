@@ -1,7 +1,8 @@
 "use server";
 import { updateTag } from "next/cache";
-import { createServiceClient, createServerClient } from "@/lib/supabase/server";
+import { createServiceClient } from "@/lib/supabase/server";
 import { tags } from "@/lib/cache/tags";
+import { requireAdmin } from "@/lib/admin/auth";
 
 function revalidateAll(slug?: string) {
   updateTag(tags.premade.all());
@@ -13,15 +14,8 @@ function revalidateAll(slug?: string) {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function db(): any { return createServiceClient(); }
 
-async function requireAuth(): Promise<{ error?: string }> {
-  const supabase = await createServerClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return { error: "Unauthorized" };
-  return {};
-}
-
 export async function reorderPremadePackages(orderedIds: string[]): Promise<{ error?: string }> {
-  const auth = await requireAuth(); if (auth.error) return auth;
+  const auth = await requireAdmin(); if (auth.error) return auth;
   const supabase = db();
   // Plain UPDATEs: upsert would INSERT first and trip NOT NULL columns (slug, name, ...).
   const results = await Promise.all(
@@ -36,7 +30,7 @@ export async function reorderPremadePackages(orderedIds: string[]): Promise<{ er
 }
 
 export async function setPremadePublished(id: string, isPublished: boolean): Promise<{ error?: string }> {
-  const auth = await requireAuth(); if (auth.error) return auth;
+  const auth = await requireAdmin(); if (auth.error) return auth;
   const supabase = db();
   const { error } = await supabase.from("premade_packages").update({ is_published: isPublished }).eq("id", id);
   if (error) return { error: error.message };
@@ -45,7 +39,7 @@ export async function setPremadePublished(id: string, isPublished: boolean): Pro
 }
 
 export async function deletePremadePackage(id: string): Promise<{ error?: string }> {
-  const auth = await requireAuth(); if (auth.error) return auth;
+  const auth = await requireAdmin(); if (auth.error) return auth;
   const supabase = db();
   const { error } = await supabase.from("premade_packages").delete().eq("id", id);
   if (error) return { error: error.message };
@@ -54,7 +48,7 @@ export async function deletePremadePackage(id: string): Promise<{ error?: string
 }
 
 export async function duplicatePremadePackage(id: string): Promise<{ error?: string; newId?: string }> {
-  const auth = await requireAuth(); if (auth.error) return auth;
+  const auth = await requireAdmin(); if (auth.error) return auth;
   const supabase = db();
   const { data: pkg, error: pkgErr } = await supabase
     .from("premade_packages")
