@@ -153,9 +153,9 @@ async function fetchNotIncludedByPackageIds(
     .select('id, package_id, text, icon, text_translations, sort_order')
     .in('package_id', ids)
     .order('sort_order');
-  if (error || !data) return new Map();
+  if (error) throw error;
   const grouped = new Map<string, DailyPackageRaw['daily_package_not_included']>();
-  for (const item of data as DailyPackageRaw['daily_package_not_included']) {
+  for (const item of (data ?? []) as DailyPackageRaw['daily_package_not_included']) {
     if (!item.package_id) continue;
     grouped.set(item.package_id, [...(grouped.get(item.package_id) ?? []), item]);
   }
@@ -173,7 +173,7 @@ async function _getAllDailyPackages({
   if (publishedOnly) q = q.eq('is_published', true);
   const { data, error } = await q;
 
-  if (error) { console.error('[db/daily] getAllDailyPackages:', error); return []; }
+  if (error) throw error;
   // Filtered here rather than in the query so listings keep working before the
   // is_private migration has been applied (every tour then counts as shared).
   const rows = (data ?? []).filter((row: DailyPackageRaw) =>
@@ -195,7 +195,8 @@ async function _getDailyPackageBySlug(
   // (the voucher generator) opt back in explicitly.
   if (!includeUnpublished) q = q.eq('is_published', true);
   const { data, error } = await q.maybeSingle();
-  if (error || !data) return null;
+  if (error) throw error;
+  if (!data) return null;
   const notIncludedById = await fetchNotIncludedByPackageIds(supabase, [data.id]);
   return assemble({ ...data, daily_package_not_included: notIncludedById.get(data.id) ?? [] }, locale);
 }
@@ -205,11 +206,16 @@ export async function getAllDailyPackages(opts?: { publishedOnly?: boolean; loca
   const publishedOnly = opts?.publishedOnly ?? true;
   const locale = opts?.locale ?? 'en';
   const kind = opts?.kind ?? 'shared';
-  return unstable_cache(
-    () => _getAllDailyPackages({ publishedOnly, locale, kind }),
-    ['daily:all:v3', String(publishedOnly), locale, kind],
-    { tags: [tags.daily.all()], revalidate: REVALIDATE_SECONDS },
-  )();
+  try {
+    return await unstable_cache(
+      () => _getAllDailyPackages({ publishedOnly, locale, kind }),
+      ['daily:all:v3', String(publishedOnly), locale, kind],
+      { tags: [tags.daily.all()], revalidate: REVALIDATE_SECONDS },
+    )();
+  } catch (error) {
+    console.error('[db/daily] getAllDailyPackages:', error);
+    return [];
+  }
 }
 
 export async function getDailyPackageBySlug(
@@ -218,11 +224,16 @@ export async function getDailyPackageBySlug(
   opts: { includeUnpublished?: boolean } = {},
 ): Promise<DailyPackagePublic | null> {
   const includeUnpublished = opts.includeUnpublished ?? false;
-  return unstable_cache(
-    () => _getDailyPackageBySlug(slug, locale, includeUnpublished),
-    ['daily:bySlug', slug, locale, String(includeUnpublished)],
-    { tags: [tags.daily.bySlug(slug), tags.daily.all()], revalidate: REVALIDATE_SECONDS },
-  )();
+  try {
+    return await unstable_cache(
+      () => _getDailyPackageBySlug(slug, locale, includeUnpublished),
+      ['daily:bySlug', slug, locale, String(includeUnpublished)],
+      { tags: [tags.daily.bySlug(slug), tags.daily.all()], revalidate: REVALIDATE_SECONDS },
+    )();
+  } catch (error) {
+    console.error('[db/daily] getDailyPackageBySlug:', error);
+    return null;
+  }
 }
 
 export async function getDailyPackageRawById(id: string): Promise<DailyPackageRaw | null> {
@@ -240,15 +251,20 @@ async function _getAdminDailyPackages(): Promise<AdminDailyRow[]> {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const supabase = createServiceClient() as any;
   const { data, error } = await supabase.from('daily_packages').select('*').order('sort_order');
-  if (error) { console.error('[db/daily] getAdminDailyPackages:', error); return []; }
+  if (error) throw error;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   return (data ?? []).map((r: any) => ({ id: r.id, slug: r.slug, name: r.name, region: r.region, isPublished: r.is_published, isPrivate: r.is_private === true, sortOrder: r.sort_order }));
 }
 
 export async function getAdminDailyPackages(): Promise<AdminDailyRow[]> {
-  return unstable_cache(
-    () => _getAdminDailyPackages(),
-    ['daily:admin:v2'],
-    { tags: [tags.daily.admin()], revalidate: 300 },
-  )();
+  try {
+    return await unstable_cache(
+      () => _getAdminDailyPackages(),
+      ['daily:admin:v2'],
+      { tags: [tags.daily.admin()], revalidate: 300 },
+    )();
+  } catch (error) {
+    console.error('[db/daily] getAdminDailyPackages:', error);
+    return [];
+  }
 }

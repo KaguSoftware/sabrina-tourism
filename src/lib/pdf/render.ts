@@ -5,7 +5,6 @@ import { createElement } from "react";
 import type { ReactElement } from "react";
 import { getPremadePackageBySlug } from "@/lib/db/premade-packages";
 import { getDailyPackageBySlug } from "@/lib/db/daily-packages";
-import { DAILY_PACKAGES } from "@/lib/daily/data";
 import { PremadePackagePDF } from "@/components/pdf/PremadePackagePDF";
 import { DailyPackagePDF } from "@/components/pdf/DailyPackagePDF";
 import { VoucherPDF } from "@/components/pdf/VoucherPDF";
@@ -41,10 +40,8 @@ async function _renderDailyPdf(
   waPhone: string,
   locale: string,
 ): Promise<ArrayBuffer | null> {
-  // Try DB first (has translations), fall back to static data
-  const dbPkg = await getDailyPackageBySlug(id, locale).catch(() => null);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const pkg: any = dbPkg ?? DAILY_PACKAGES.find((p) => p.id === id);
+  const pkg: any = await getDailyPackageBySlug(id, locale);
   if (!pkg) return null;
 
   const stream = await renderToStream(

@@ -1,4 +1,5 @@
 import { renderPremadePdf } from "@/lib/pdf/render";
+import { parsePdfLocale } from "@/lib/pdf/locale";
 import { WA_PHONE } from "@/lib/whatsapp/constants";
 
 export const runtime = "nodejs";
@@ -11,7 +12,8 @@ export async function GET(
   const url = new URL(req.url);
   const baseUrl = url.origin;
   const waPhone = WA_PHONE;
-  const locale = url.searchParams.get("locale") ?? "en";
+  const locale = parsePdfLocale(url.searchParams);
+  if (!locale) return new Response("Unsupported locale", { status: 400 });
 
   let bytes: ArrayBuffer | null;
   try {

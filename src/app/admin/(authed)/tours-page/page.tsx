@@ -1,23 +1,17 @@
 import { PageHeader } from "@/components/admin/PageHeader/PageHeader";
 import { ToursPageEditor } from "./ToursPageEditor";
-import { createServerClient } from "@/lib/supabase/server";
+import { getSiteContentStrict } from "@/lib/db/site-content";
 import { getAdminT } from "@/lib/admin/i18n";
 import { loadSiteContentTranslations } from "@/lib/translations/content-actions";
 
 export default async function AdminToursPageEditor() {
   const { t } = await getAdminT();
-  const supabase = (await createServerClient()) as any;
-
-  const [{ data }, initialTranslations] = await Promise.all([
-    supabase
-      .from("site_content")
-      .select("data")
-      .eq("id", "tours_hero")
-      .maybeSingle(),
+  const [stored, initialTranslations] = await Promise.all([
+    getSiteContentStrict("tours_hero"),
     loadSiteContentTranslations("tours_hero"),
   ]);
 
-  const content = data?.data ?? {
+  const content = Object.keys(stored).length ? stored : {
     kicker: "Explore",
     page_heading: "",
     page_lede: "",

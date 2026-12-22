@@ -38,8 +38,10 @@ export async function loadAllMessages(): Promise<{
   const auth = await requireAuth();
   if (auth.error) return { error: "Unauthorized" };
 
-  // Try DB first
-  const dbData = await loadAllUIMessages();
+  // Try DB first. A failed query must not fall back to the JSON files:
+  // saving those would overwrite the edits stored in the DB.
+  const { data: dbData = {}, error: dbError } = await loadAllUIMessages();
+  if (dbError) return { error: `Couldn't load translations: ${dbError}` };
 
   // Fall back to JSON files for any locale missing from DB
   const result = {} as Record<Locale, Record<string, unknown>>;
@@ -86,7 +88,7 @@ export async function saveAllMessages(
   return {};
 }
 
-// Add a seed action — call once to populate DB from JSON files
+// Seed action — populates locales missing from the DB, never overwrites existing rows
 export async function seedTranslationsFromFiles(): Promise<{ error?: string }> {
   const auth = await requireAuth();
   if (auth.error) return auth;
@@ -100,7 +102,7 @@ export async function seedTranslationsFromFiles(): Promise<{ error?: string }> {
       // skip
     }
   }
-  const { error } = await saveAllUIMessages(all);
+  const { error } = await saveAllUIMessages(all, { ignoreDuplicates: true });
   if (error) return { error };
   for (const locale of LOCALES) {
     updateTag(tags.ui(locale));
@@ -161,7 +163,11 @@ ${JSON.stringify(values, null, 2)}`;
 export async function translateAllLocalesWithAI(
   namespace: string,
   values: Record<string, string>
-): Promise<{ results?: Record<Locale, Record<string, string>>; error?: string }> {
+): Promise<{
+  results?: Record<Locale, Record<string, string>>;
+  failed?: Locale[];
+  error?: string;
+}> {
   const auth = await requireAuth(); if (auth.error) return auth;
   const apiKey = process.env.GROQ_API_KEY;
   if (!apiKey) return { error: "GROQ_API_KEY is not set in .env.local" };
@@ -169,9 +175,12 @@ export async function translateAllLocalesWithAI(
   const groq = new Groq({ apiKey });
   const nonEnglish = LOCALES.filter((l) => l !== "en") as Locale[];
 
-  const translations = await Promise.all(
-    nonEnglish.map(async (locale) => {
-      const prompt = `You are a professional translator. Translate the following JSON object values from English to ${LOCALE_NAMES[locale]}.
+  const results = {} as Record<Locale, Record<string, string>>;
+  const failed: Locale[] = [];
+
+  // Sequential — avoids blasting Groq's 12k tokens-per-minute cap
+  for (const locale of nonEnglish) {
+    const prompt = `You are a professional translator. Translate the following JSON object values from English to ${LOCALE_NAMES[locale]}.
 
 Rules:
 - Preserve all {placeholder} variables exactly as-is (e.g. {n}, {assigned}, {total})
@@ -185,34 +194,37 @@ Namespace context: "${namespace}" (UI strings for a Turkish tourism website)
 English source:
 ${JSON.stringify(values, null, 2)}`;
 
+    try {
+      let content: string;
       try {
-        let content: string;
-        try {
-          const chat = await groq.chat.completions.create({
-            model: "llama-3.3-70b-versatile",
-            messages: [{ role: "user", content: prompt }],
-            temperature: 0.2,
-            response_format: { type: "json_object" },
-          });
-          content = chat.choices[0]?.message?.content ?? "{}";
-        } catch {
-          const chat2 = await groq.chat.completions.create({
-            model: "llama-3.3-70b-versatile",
-            messages: [{ role: "user", content: prompt }],
-            temperature: 0.2,
-          });
-          content = extractJson(chat2.choices[0]?.message?.content ?? "{}");
-        }
-        return { locale, result: JSON.parse(content) as Record<string, string> };
+        const chat = await groq.chat.completions.create({
+          model: "llama-3.3-70b-versatile",
+          messages: [{ role: "user", content: prompt }],
+          temperature: 0.2,
+          response_format: { type: "json_object" },
+        });
+        content = chat.choices[0]?.message?.content ?? "{}";
       } catch {
-        return { locale, result: {} as Record<string, string> };
+        const chat2 = await groq.chat.completions.create({
+          model: "llama-3.3-70b-versatile",
+          messages: [{ role: "user", content: prompt }],
+          temperature: 0.2,
+        });
+        content = extractJson(chat2.choices[0]?.message?.content ?? "{}");
       }
-    })
-  );
+      const parsed = JSON.parse(content) as Record<string, unknown>;
+      const translated = Object.fromEntries(
+        Object.keys(values)
+          .filter((k) => typeof parsed[k] === "string")
+          .map((k) => [k, parsed[k] as string])
+      );
+      results[locale] = translated;
+      // A reply with keys missing is not a full success
+      if (Object.keys(translated).length < Object.keys(values).length) failed.push(locale);
+    } catch {
+      failed.push(locale);
+    }
+  }
 
-  const results = Object.fromEntries(
-    translations.map(({ locale, result }) => [locale, result])
-  ) as Record<Locale, Record<string, string>>;
-
-  return { results };
+  return { results, failed };
 }

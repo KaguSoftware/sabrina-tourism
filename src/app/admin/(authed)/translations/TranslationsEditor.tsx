@@ -1,11 +1,11 @@
 "use client";
 
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import { toast } from "sonner";
 import { Sparkles, Save, ChevronDown, ChevronUp } from "lucide-react";
 import { saveAllMessages, translateAllLocalesWithAI } from "./actions";
 
-import { LOCALES, LOCALE_LABELS, isRTL, type Locale } from "@/i18n/locales";
+import { LOCALES, LOCALE_LABELS, LOCALE_NAMES, isRTL, type Locale } from "@/i18n/locales";
 
 type Messages = Record<Locale, Record<string, unknown>>;
 
@@ -61,6 +61,11 @@ function NamespaceEditor({ ns, messages, onMessagesChange }: NSEditorProps) {
   const [activeLocale, setActiveLocale] = useState<Locale>("tr");
   const [translating, setTranslating] = useState(false);
   const [saving, setSaving] = useState(false);
+  // Translating takes a while; merge into the latest state so edits made meanwhile survive
+  const latestMessages = useRef(messages);
+  useEffect(() => {
+    latestMessages.current = messages;
+  }, [messages]);
 
   const nsFlat = getNamespaceFlat(messages, ns);
   const enKeys = Object.keys(nsFlat.en);
@@ -79,14 +84,22 @@ function NamespaceEditor({ ns, messages, onMessagesChange }: NSEditorProps) {
   async function handleTranslateAndSaveAll() {
     setTranslating(true);
     try {
-      const { results, error } = await translateAllLocalesWithAI(ns, nsFlat.en);
+      const { results, failed = [], error } = await translateAllLocalesWithAI(ns, nsFlat.en);
       if (error) { toast.error(`Couldn't translate "${ns}" — ${error}`); return; }
       if (!results) return;
 
       // Merge all locale results into messages state
-      let next = { ...messages };
-      for (const locale of nonEnglish) {
-        let updated = messages[locale] as Record<string, unknown>;
+      const translated = nonEnglish.filter((l) => Object.keys(results[l] ?? {}).length > 0);
+      const failedNames = failed.map((l) => LOCALE_NAMES[l]).join(", ");
+      if (translated.length === 0) {
+        toast.error(`Couldn't translate "${ns}" — failed for ${failedNames}`);
+        return;
+      }
+
+      const current = latestMessages.current;
+      let next = { ...current };
+      for (const locale of translated) {
+        let updated = current[locale] as Record<string, unknown>;
         for (const [k, v] of Object.entries(results[locale] ?? {})) {
           updated = setNested(updated, `${ns}.${k}`, v);
         }
@@ -94,14 +107,15 @@ function NamespaceEditor({ ns, messages, onMessagesChange }: NSEditorProps) {
       }
       onMessagesChange(next);
 
-      // Save all locale files at once
+      // Save the translated locales at once
       const { error: saveError } = await saveAllMessages(
         Object.fromEntries(
-          nonEnglish.map((l) => [l, next[l] as Record<string, unknown>])
+          translated.map((l) => [l, next[l] as Record<string, unknown>])
         ) as Record<Locale, Record<string, unknown>>
       );
       if (saveError) toast.error(`Couldn't save translations — ${saveError}`);
-      else toast.success(`Translated & saved "${ns}" to ${nonEnglish.length} languages`);
+      else if (failed.length > 0) toast.error(`Saved "${ns}", but translation failed or was incomplete for ${failedNames}`);
+      else toast.success(`Translated & saved "${ns}" to ${translated.length} languages`);
     } finally {
       setTranslating(false);
     }

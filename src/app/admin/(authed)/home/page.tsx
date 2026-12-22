@@ -1,4 +1,4 @@
-import { getSiteContent } from "@/lib/db/site-content";
+import { getSiteContentStrict } from "@/lib/db/site-content";
 import { PageHeader } from "@/components/admin/PageHeader/PageHeader";
 import { HomeEditor } from "./HomeEditor";
 import { getAdminT } from "@/lib/admin/i18n";
@@ -17,13 +17,13 @@ const HOME_KEYS = [
 export default async function AdminHomePage() {
   const { t } = await getAdminT();
   const [hero, about, howItWorks, featured, featuredHotels, groupPackages, quote, ...translationResults] = await Promise.all([
-    getSiteContent("home_hero"),
-    getSiteContent("home_about"),
-    getSiteContent("home_how_it_works"),
-    getSiteContent("home_featured_heading"),
-    getSiteContent("home_featured_hotels_heading"),
-    getSiteContent("home_group_packages"),
-    getSiteContent("home_quote"),
+    getSiteContentStrict("home_hero"),
+    getSiteContentStrict("home_about"),
+    getSiteContentStrict("home_how_it_works"),
+    getSiteContentStrict("home_featured_heading"),
+    getSiteContentStrict("home_featured_hotels_heading"),
+    getSiteContentStrict("home_group_packages"),
+    getSiteContentStrict("home_quote"),
     ...HOME_KEYS.map((key) => loadSiteContentTranslations(key)),
   ]);
 

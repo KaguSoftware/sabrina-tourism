@@ -1,21 +1,13 @@
 import { PageHeader } from "@/components/admin/PageHeader/PageHeader";
 import { HotelsPageEditor } from "./HotelsPageEditor";
-import { createServerClient } from "@/lib/supabase/server";
+import { getSiteContentStrict } from "@/lib/db/site-content";
 import { loadSiteContentTranslations } from "@/lib/translations/content-actions";
 
 export default async function AdminHotelsPageEditor() {
-  const supabase = (await createServerClient()) as any;
-
-  const [{ data }, initialTranslations] = await Promise.all([
-    supabase
-      .from("site_content")
-      .select("data")
-      .eq("id", "hotels_page")
-      .maybeSingle(),
+  const [content, initialTranslations] = await Promise.all([
+    getSiteContentStrict("hotels_page"),
     loadSiteContentTranslations("hotels_page"),
   ]);
-
-  const content = data?.data ?? {};
 
   return (
     <>

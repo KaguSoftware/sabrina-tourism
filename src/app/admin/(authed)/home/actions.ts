@@ -28,19 +28,27 @@ export async function saveHomeContent(raw: HomeContentFormValues): Promise<{ err
     { id: "home_quote", data: quote },
   ];
 
+  const written: string[] = [];
+  let failure: string | undefined;
   for (const row of upserts) {
     const key = row.id as SiteContentKey;
     const { error } = await saveSiteContentData(key, row.data as SiteContentDataMap[typeof key]);
 
     if (error) {
-      return { error: `Failed to save ${row.id}: ${error}` };
+      failure = `Failed to save ${row.id}: ${error}`;
+      break;
     }
+    written.push(row.id);
   }
 
-  for (const row of upserts) {
-    updateTag(tags.siteContent(row.id));
+  // Sections written before a failure are live in the database, so their caches
+  // have to be dropped either way.
+  for (const id of written) {
+    updateTag(tags.siteContent(id));
   }
   revalidatePath("/", "layout");
+
+  if (failure) return { error: failure };
 
   return {};
 }

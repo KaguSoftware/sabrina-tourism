@@ -5,6 +5,7 @@ import { tags } from "@/lib/cache/tags";
 import { slugify } from "@/lib/utils/slug";
 import { DailySchema, type DailyFormValues } from "./schema";
 import { replaceChildren } from "@/lib/admin/replace-children";
+import { carryTranslations } from "@/lib/admin/carry-translations";
 
 async function requireAuth(): Promise<{ error?: string }> {
   const supabase = await createServerClient();
@@ -54,6 +55,36 @@ export async function saveDailyPackage(payload: DailyFormValues): Promise<{ erro
     storedSlug = existing?.slug ?? null;
   }
 
+  // Translations live on the child rows, which are replaced below. Read them all
+  // before writing anything: carrying on after a failed read would delete them.
+  let existingStops: Record<string, unknown>[] = [];
+  let existingIncluded: Record<string, unknown>[] = [];
+  let existingNotIncluded: Record<string, unknown>[] = [];
+  if (pkgId) {
+    const [stops, included, notIncluded] = await Promise.all([
+      supabase
+        .from("daily_package_stops")
+        .select("sort_order, place, description, place_translations, description_translations")
+        .eq("package_id", pkgId)
+        .order("sort_order"),
+      supabase
+        .from("daily_package_included")
+        .select("sort_order, text, text_translations")
+        .eq("package_id", pkgId)
+        .order("sort_order"),
+      supabase
+        .from("daily_package_not_included")
+        .select("sort_order, text, text_translations")
+        .eq("package_id", pkgId)
+        .order("sort_order"),
+    ]);
+    const readError = stops.error ?? included.error ?? notIncluded.error;
+    if (readError) return { error: `Translations could not be read: ${readError.message}` };
+    existingStops = stops.data ?? [];
+    existingIncluded = included.data ?? [];
+    existingNotIncluded = notIncluded.data ?? [];
+  }
+
   const coreFields = {
     name: data.name,
     tour_date: data.is_private ? null : data.tour_date,
@@ -95,38 +126,30 @@ export async function saveDailyPackage(payload: DailyFormValues): Promise<{ erro
   // Every child table is replaced wholesale. replaceChildren inserts before it
   // deletes and reports failures, so a bad write can no longer wipe a tour's
   // stops or inclusions while the editor claims the save succeeded.
-  // Translations live on the child rows, so carry them across by position.
-
-  const { data: existingStops } = await supabase
-    .from("daily_package_stops")
-    .select("sort_order, place_translations, description_translations")
-    .eq("package_id", pkgId)
-    .order("sort_order");
-  const stopRows = data.stops.map((s, i) => ({
-    package_id: pkgId, stop_time: "", place: s.place, description: s.description, sort_order: i,
-    place_translations: existingStops?.[i]?.place_translations ?? {},
-    description_translations: existingStops?.[i]?.description_translations ?? {},
-  }));
-
-  const { data: existingIncluded } = await supabase
-    .from("daily_package_included")
-    .select("sort_order, text_translations")
-    .eq("package_id", pkgId)
-    .order("sort_order");
-  const includedRows = data.included.map((item, i) => ({
-    package_id: pkgId, text: item.text, icon: item.icon ?? null, sort_order: i,
-    text_translations: existingIncluded?.[i]?.text_translations ?? {},
-  }));
-
-  const { data: existingNotIncluded } = await supabase
-    .from("daily_package_not_included")
-    .select("sort_order, text_translations")
-    .eq("package_id", pkgId)
-    .order("sort_order");
-  const notIncludedRows = data.not_included.map((item, i) => ({
-    package_id: pkgId, text: item.text, icon: item.icon ?? null, sort_order: i,
-    text_translations: existingNotIncluded?.[i]?.text_translations ?? {},
-  }));
+  const stopRows = carryTranslations(
+    existingStops,
+    data.stops.map((s, i) => ({
+      package_id: pkgId, stop_time: "", place: s.place, description: s.description, sort_order: i,
+    })),
+    ["place", "description"],
+    ["place_translations", "description_translations"],
+  );
+  const includedRows = carryTranslations(
+    existingIncluded,
+    data.included.map((item, i) => ({
+      package_id: pkgId, text: item.text, icon: item.icon ?? null, sort_order: i,
+    })),
+    ["text"],
+    ["text_translations"],
+  );
+  const notIncludedRows = carryTranslations(
+    existingNotIncluded,
+    data.not_included.map((item, i) => ({
+      package_id: pkgId, text: item.text, icon: item.icon ?? null, sort_order: i,
+    })),
+    ["text"],
+    ["text_translations"],
+  );
 
   // "Add image" seeds a blank row; drop any the editor left unfilled so the
   // public gallery never renders placeholder tiles.
@@ -142,7 +165,13 @@ export async function saveDailyPackage(payload: DailyFormValues): Promise<{ erro
   ];
   for (const [table, rows, label] of children) {
     const { error } = await replaceChildren(supabase, table, "package_id", pkgId, rows, label);
-    if (error) return { error };
+    if (error) {
+      // Don't leave a half-empty new tour behind; saving again would duplicate it.
+      if (!data.id) await supabase.from("daily_packages").delete().eq("id", pkgId);
+      // An update has already written the parent, so the cache is stale.
+      else revalidateAll(storedSlug ?? slug);
+      return { error };
+    }
   }
 
   revalidateAll(storedSlug ?? slug);

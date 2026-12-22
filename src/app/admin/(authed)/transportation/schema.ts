@@ -27,9 +27,34 @@ export const vehicleRowSchema = z.object({
   sort_order: z.number().int(),
 });
 
-export const fleetSchema = z.object({
-  airports: z.array(airportRowSchema),
-  vehicles: z.array(vehicleRowSchema),
-});
+/** Indexes of values that already appeared earlier in the list. */
+function repeatedIndexes(values: string[]): number[] {
+  return values.flatMap((value, i) => (values.indexOf(value) < i ? [i] : []));
+}
+
+export const fleetSchema = z
+  .object({
+    airports: z.array(airportRowSchema),
+    vehicles: z.array(vehicleRowSchema),
+  })
+  // Both columns are UNIQUE in the database. Catch repeats here, before the
+  // save action has deleted or written anything.
+  .superRefine(({ airports, vehicles }, ctx) => {
+    // Codes are already uppercased by airportRowSchema.
+    for (const i of repeatedIndexes(airports.map((a) => a.code))) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["airports", i, "code"],
+        message: `Duplicate airport code: ${airports[i].code}`,
+      });
+    }
+    for (const i of repeatedIndexes(vehicles.map((v) => v.vehicle_id))) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["vehicles", i, "vehicle_id"],
+        message: `Duplicate vehicle ID: ${vehicles[i].vehicle_id}`,
+      });
+    }
+  });
 
 export type FleetFormValues = z.infer<typeof fleetSchema>;

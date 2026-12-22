@@ -62,6 +62,12 @@ export async function duplicateDailyPackage(id: string): Promise<{ error?: strin
     .maybeSingle();
   if (pkgErr || !pkg) return { error: pkgErr?.message ?? "Not found" };
 
+  const { data: notIncluded, error: niErr } = await supabase
+    .from("daily_package_not_included")
+    .select("*")
+    .eq("package_id", id);
+  if (niErr) return { error: `Exclusions could not be read: ${niErr.message}` };
+
   const baseSlug = `${pkg.slug}-copy`;
   const { data: _dupData } = await supabase.from("daily_packages").select("slug").like("slug", `${baseSlug}%`);
   const _dupExisting = new Set<string>((_dupData ?? []).map((r: { slug: string }) => r.slug));
@@ -72,30 +78,36 @@ export async function duplicateDailyPackage(id: string): Promise<{ error?: strin
     newSlug = `${baseSlug}-${n}`;
   }
 
+  // The relation arrays are not columns, and id/timestamps take their defaults.
+  /* eslint-disable @typescript-eslint/no-unused-vars */
+  const {
+    id: _id, created_at: _ca, updated_at: _ua,
+    daily_package_stops, daily_package_included, daily_package_gallery,
+    ...fields
+  } = pkg;
+  /* eslint-enable @typescript-eslint/no-unused-vars */
   const { data: newPkg, error: insertErr } = await supabase.from("daily_packages").insert({
-    slug: newSlug, name: `${pkg.name} (Copy)`,
-    tour_date: pkg.tour_date, is_private: pkg.is_private ?? false, start_time: pkg.start_time, end_time: pkg.end_time,
-    region: pkg.region, vehicle: pkg.vehicle, driver: pkg.driver,
-    price: pkg.price, currency: pkg.currency, short_description: pkg.short_description,
-    hero_image: pkg.hero_image, card_image: pkg.card_image,
+    ...fields, slug: newSlug, name: `${pkg.name} (Copy)`,
     is_published: false, sort_order: (pkg.sort_order ?? 0) + 1,
   }).select("id").single();
   if (insertErr || !newPkg) return { error: insertErr?.message ?? "Insert failed" };
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any, @typescript-eslint/no-unused-vars
-  const strip = (arr: any[]) => arr.map(({ id: _id, package_id: _pid, ...rest }: any) => ({ ...rest, package_id: newPkg.id }));
-
-  if (pkg.daily_package_stops?.length) {
-    const { error: es } = await supabase.from("daily_package_stops").insert(strip(pkg.daily_package_stops));
-    if (es) return { error: `Stops copy failed: ${es.message}` };
-  }
-  if (pkg.daily_package_included?.length) {
-    const { error: ei } = await supabase.from("daily_package_included").insert(strip(pkg.daily_package_included));
-    if (ei) return { error: `Inclusions copy failed: ${ei.message}` };
-  }
-  if (pkg.daily_package_gallery?.length) {
-    const { error: eg } = await supabase.from("daily_package_gallery").insert(strip(pkg.daily_package_gallery));
-    if (eg) return { error: `Gallery copy failed: ${eg.message}` };
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const strip = ({ id: _id, package_id: _pid, created_at: _ca, updated_at: _ua, ...rest }: Record<string, unknown>) =>
+    ({ ...rest, package_id: newPkg.id });
+  const children: Array<[string, Record<string, unknown>[] | null | undefined, string]> = [
+    ["daily_package_stops", daily_package_stops, "Stops"],
+    ["daily_package_included", daily_package_included, "Inclusions"],
+    ["daily_package_not_included", notIncluded, "Exclusions"],
+    ["daily_package_gallery", daily_package_gallery, "Gallery"],
+  ];
+  for (const [table, rows, label] of children) {
+    if (!rows?.length) continue;
+    const { error: ce } = await supabase.from(table).insert(rows.map(strip));
+    if (ce) {
+      await supabase.from("daily_packages").delete().eq("id", newPkg.id);
+      return { error: `${label} copy failed: ${ce.message}` };
+    }
   }
 
   revalidateAll();

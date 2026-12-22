@@ -16,7 +16,7 @@ export function SeedButton({ seedAction }: Props) {
     try {
       const { error } = await seedAction();
       if (error) toast.error(error);
-      else toast.success("DB seeded from JSON files successfully");
+      else toast.success("Added missing languages from JSON files. Existing rows were kept.");
     } finally {
       setLoading(false);
     }

@@ -38,87 +38,94 @@ export async function saveFleet(raw: FleetFormValues): Promise<{ error?: string 
   const { airports, vehicles } = parsed.data;
   const supabase = (createServiceClient()) as any;
 
-  // ── Airports ─────────────────────────────────────────────────────────────
-  // Fetch current IDs
-  const { data: existingAirports } = await supabase
+  // Fetch current IDs before writing anything, so a failed read changes nothing.
+  const { data: existingAirports, error: airportsReadError } = await supabase
     .from("transport_airports")
     .select("id");
+  if (airportsReadError) return { error: airportsReadError.message };
 
-  const submittedAirportIds = new Set(airports.map((a) => a.id).filter(Boolean));
-  const toDeleteAirports = (existingAirports ?? [])
-    .map((r: any) => r.id)
-    .filter((id: string) => !submittedAirportIds.has(id));
-
-  if (toDeleteAirports.length > 0) {
-    const { error } = await supabase
-      .from("transport_airports")
-      .delete()
-      .in("id", toDeleteAirports);
-    if (error) return { error: error.message };
-  }
-
-  for (const airport of airports) {
-    const payload: any = {
-      code: airport.code,
-      label: airport.label,
-      sort_order: airport.sort_order,
-    };
-    if (airport.id) {
-      const { error } = await supabase
-        .from("transport_airports")
-        .update(payload)
-        .eq("id", airport.id);
-      if (error) return { error: error.message };
-    } else {
-      const { error } = await supabase
-        .from("transport_airports")
-        .insert(payload);
-      if (error) return { error: error.message };
-    }
-  }
-
-  // ── Vehicles ─────────────────────────────────────────────────────────────
-  const { data: existingVehicles } = await supabase
+  const { data: existingVehicles, error: vehiclesReadError } = await supabase
     .from("transport_vehicles")
     .select("id");
+  if (vehiclesReadError) return { error: vehiclesReadError.message };
 
-  const submittedVehicleIds = new Set(vehicles.map((v) => v.id).filter(Boolean));
-  const toDeleteVehicles = (existingVehicles ?? [])
-    .map((r: any) => r.id)
-    .filter((id: string) => !submittedVehicleIds.has(id));
+  // There is no transaction: a failure part-way leaves earlier writes committed,
+  // so the caches are expired however this block exits.
+  try {
+    // ── Airports ─────────────────────────────────────────────────────────────
+    const submittedAirportIds = new Set(airports.map((a) => a.id).filter(Boolean));
+    const toDeleteAirports = (existingAirports ?? [])
+      .map((r: any) => r.id)
+      .filter((id: string) => !submittedAirportIds.has(id));
 
-  if (toDeleteVehicles.length > 0) {
-    const { error } = await supabase
-      .from("transport_vehicles")
-      .delete()
-      .in("id", toDeleteVehicles);
-    if (error) return { error: error.message };
-  }
-
-  for (const vehicle of vehicles) {
-    const payload: any = {
-      vehicle_id: vehicle.vehicle_id,
-      label: vehicle.label,
-      capacity: vehicle.capacity,
-      note: vehicle.note,
-      from_price: vehicle.from_price,
-      sort_order: vehicle.sort_order,
-    };
-    if (vehicle.id) {
+    if (toDeleteAirports.length > 0) {
       const { error } = await supabase
-        .from("transport_vehicles")
-        .update(payload)
-        .eq("id", vehicle.id);
-      if (error) return { error: error.message };
-    } else {
-      const { error } = await supabase
-        .from("transport_vehicles")
-        .insert(payload);
+        .from("transport_airports")
+        .delete()
+        .in("id", toDeleteAirports);
       if (error) return { error: error.message };
     }
-  }
 
-  updateTag(tags.transport.airports());
-  updateTag(tags.transport.vehicles());
-  return {};
+    for (const airport of airports) {
+      const payload: any = {
+        code: airport.code,
+        label: airport.label,
+        sort_order: airport.sort_order,
+      };
+      if (airport.id) {
+        const { error } = await supabase
+          .from("transport_airports")
+          .update(payload)
+          .eq("id", airport.id);
+        if (error) return { error: error.message };
+      } else {
+        const { error } = await supabase
+          .from("transport_airports")
+          .insert(payload);
+        if (error) return { error: error.message };
+      }
+    }
+
+    // ── Vehicles ─────────────────────────────────────────────────────────────
+    const submittedVehicleIds = new Set(vehicles.map((v) => v.id).filter(Boolean));
+    const toDeleteVehicles = (existingVehicles ?? [])
+      .map((r: any) => r.id)
+      .filter((id: string) => !submittedVehicleIds.has(id));
+
+    if (toDeleteVehicles.length > 0) {
+      const { error } = await supabase
+        .from("transport_vehicles")
+        .delete()
+        .in("id", toDeleteVehicles);
+      if (error) return { error: error.message };
+    }
+
+    for (const vehicle of vehicles) {
+      const payload: any = {
+        vehicle_id: vehicle.vehicle_id,
+        label: vehicle.label,
+        capacity: vehicle.capacity,
+        note: vehicle.note,
+        from_price: vehicle.from_price,
+        sort_order: vehicle.sort_order,
+      };
+      if (vehicle.id) {
+        const { error } = await supabase
+          .from("transport_vehicles")
+          .update(payload)
+          .eq("id", vehicle.id);
+        if (error) return { error: error.message };
+      } else {
+        const { error } = await supabase
+          .from("transport_vehicles")
+          .insert(payload);
+        if (error) return { error: error.message };
+      }
+    }
+
+    return {};
+  } finally {
+    updateTag(tags.transport.airports());
+    updateTag(tags.transport.vehicles());
+  }
 }

@@ -143,7 +143,7 @@ async function _getAllHotels({ publishedOnly = true, locale = 'en' } = {}): Prom
   let q = supabase.from('hotels').select(SELECT).order('sort_order');
   if (publishedOnly) q = q.eq('is_published', true);
   const { data, error } = await q;
-  if (error) { console.error('[db/hotels] getAllHotels:', error); return []; }
+  if (error) throw error;
   return (data ?? []).map((row: HotelRow) => assembleHotel(row, locale));
 }
 
@@ -153,7 +153,7 @@ async function _getHotelsByRegion(region: string, { publishedOnly = true, locale
   let q = supabase.from('hotels').select(SELECT).eq('region', region).order('sort_order');
   if (publishedOnly) q = q.eq('is_published', true);
   const { data, error } = await q;
-  if (error) { console.error('[db/hotels] getHotelsByRegion:', error); return []; }
+  if (error) throw error;
   return (data ?? []).map((row: HotelRow) => assembleHotel(row, locale));
 }
 
@@ -169,28 +169,39 @@ async function _getHotelBySlug(
   // (the voucher generator) opt back in explicitly.
   if (!includeUnpublished) q = q.eq('is_published', true);
   const { data, error } = await q.maybeSingle();
-  if (error || !data) return null;
+  if (error) throw error;
+  if (!data) return null;
   return assembleHotel(data, locale);
 }
 
 export async function getAllHotels(opts?: { publishedOnly?: boolean; locale?: string }): Promise<HotelPublic[]> {
   const publishedOnly = opts?.publishedOnly ?? true;
   const locale = opts?.locale ?? 'en';
-  return unstable_cache(
-    () => _getAllHotels({ publishedOnly, locale }),
-    ['hotels:all', String(publishedOnly), locale],
-    { tags: [tags.hotels.all()], revalidate: REVALIDATE_SECONDS },
-  )();
+  try {
+    return await unstable_cache(
+      () => _getAllHotels({ publishedOnly, locale }),
+      ['hotels:all', String(publishedOnly), locale],
+      { tags: [tags.hotels.all()], revalidate: REVALIDATE_SECONDS },
+    )();
+  } catch (error) {
+    console.error('[db/hotels] getAllHotels:', error);
+    return [];
+  }
 }
 
 export async function getHotelsByRegion(region: string, opts?: { publishedOnly?: boolean; locale?: string }): Promise<HotelPublic[]> {
   const publishedOnly = opts?.publishedOnly ?? true;
   const locale = opts?.locale ?? 'en';
-  return unstable_cache(
-    () => _getHotelsByRegion(region, { publishedOnly, locale }),
-    ['hotels:byRegion', region, String(publishedOnly), locale],
-    { tags: [tags.hotels.byRegion(region), tags.hotels.all()], revalidate: REVALIDATE_SECONDS },
-  )();
+  try {
+    return await unstable_cache(
+      () => _getHotelsByRegion(region, { publishedOnly, locale }),
+      ['hotels:byRegion', region, String(publishedOnly), locale],
+      { tags: [tags.hotels.byRegion(region), tags.hotels.all()], revalidate: REVALIDATE_SECONDS },
+    )();
+  } catch (error) {
+    console.error('[db/hotels] getHotelsByRegion:', error);
+    return [];
+  }
 }
 
 export async function getHotelBySlug(
@@ -199,11 +210,16 @@ export async function getHotelBySlug(
   opts: { includeUnpublished?: boolean } = {},
 ): Promise<HotelPublic | null> {
   const includeUnpublished = opts.includeUnpublished ?? false;
-  return unstable_cache(
-    () => _getHotelBySlug(slug, locale, includeUnpublished),
-    ['hotels:bySlug', slug, locale, String(includeUnpublished)],
-    { tags: [tags.hotels.bySlug(slug), tags.hotels.all()], revalidate: REVALIDATE_SECONDS },
-  )();
+  try {
+    return await unstable_cache(
+      () => _getHotelBySlug(slug, locale, includeUnpublished),
+      ['hotels:bySlug', slug, locale, String(includeUnpublished)],
+      { tags: [tags.hotels.bySlug(slug), tags.hotels.all()], revalidate: REVALIDATE_SECONDS },
+    )();
+  } catch (error) {
+    console.error('[db/hotels] getHotelBySlug:', error);
+    return null;
+  }
 }
 
 export async function getHotelRawById(id: string): Promise<HotelRow | null> {
@@ -223,31 +239,41 @@ async function _getFeaturedHotels(locale = 'en'): Promise<HotelPublic[]> {
     .eq('is_published', true)
     .order('sort_order')
     .limit(3);
-  if (error) { console.error('[db/hotels] getFeaturedHotels:', error); return []; }
+  if (error) throw error;
   return (data ?? []).map((row: HotelRow) => assembleHotel(row, locale));
 }
 
 export async function getFeaturedHotels(locale = 'en'): Promise<HotelPublic[]> {
-  return unstable_cache(
-    () => _getFeaturedHotels(locale),
-    ['hotels:featured', locale],
-    { tags: [tags.hotels.featured(), tags.hotels.all()], revalidate: REVALIDATE_SECONDS },
-  )();
+  try {
+    return await unstable_cache(
+      () => _getFeaturedHotels(locale),
+      ['hotels:featured', locale],
+      { tags: [tags.hotels.featured(), tags.hotels.all()], revalidate: REVALIDATE_SECONDS },
+    )();
+  } catch (error) {
+    console.error('[db/hotels] getFeaturedHotels:', error);
+    return [];
+  }
 }
 
 async function _getAdminHotels(): Promise<Array<{ id: string; slug: string; name: string; region: string; isPublished: boolean; sortOrder: number }>> {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const supabase = createServiceClient() as any;
   const { data, error } = await supabase.from('hotels').select('id,slug,name,region,is_published,sort_order').order('sort_order');
-  if (error) { console.error('[db/hotels] getAdminHotels:', error); return []; }
+  if (error) throw error;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   return (data ?? []).map((r: any) => ({ id: r.id, slug: r.slug, name: r.name, region: r.region, isPublished: r.is_published, sortOrder: r.sort_order }));
 }
 
 export async function getAdminHotels(): Promise<Array<{ id: string; slug: string; name: string; region: string; isPublished: boolean; sortOrder: number }>> {
-  return unstable_cache(
-    () => _getAdminHotels(),
-    ['hotels:admin'],
-    { tags: [tags.hotels.admin()], revalidate: 300 },
-  )();
+  try {
+    return await unstable_cache(
+      () => _getAdminHotels(),
+      ['hotels:admin'],
+      { tags: [tags.hotels.admin()], revalidate: 300 },
+    )();
+  } catch (error) {
+    console.error('[db/hotels] getAdminHotels:', error);
+    return [];
+  }
 }

@@ -53,7 +53,10 @@ async function fetchSiteContent<K extends SiteContentKey>(key: K, locale: string
     .eq('id', key)
     .single() as unknown as { data: RawRow | null; error: unknown };
 
-  if (error || !data) {
+  // PGRST116: .single() matched no row. Anything else is a real failure and must
+  // not be cached.
+  if (error && (error as { code?: string }).code !== 'PGRST116') throw error;
+  if (!data) {
     console.warn(`[db/site-content] Missing site_content row for key: ${key}`);
     return {} as SiteContentDataMap[K];
   }
@@ -67,7 +70,29 @@ export async function getSiteContent<K extends SiteContentKey>(key: K, locale: s
     ['site-content', key, locale],
     { tags: [tags.siteContent(key)], revalidate: REVALIDATE_SECONDS },
   );
-  return cached();
+  try {
+    return await cached();
+  } catch (error) {
+    console.error(`[db/site-content] getSiteContent(${key}):`, error);
+    return {} as SiteContentDataMap[K];
+  }
+}
+
+/**
+ * Uncached read for the admin editors. Throws on query errors so a failed load
+ * never renders an empty form that Save would write over the real content.
+ * A missing row is `{}`.
+ */
+export async function getSiteContentStrict<K extends SiteContentKey>(key: K): Promise<SiteContentDataMap[K]> {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const supabase = createServiceClient() as any;
+  const { data, error } = await supabase
+    .from('site_content')
+    .select('data')
+    .eq('id', key)
+    .maybeSingle();
+  if (error) throw error;
+  return (data?.data ?? {}) as SiteContentDataMap[K];
 }
 
 async function fetchSiteContentBatch<K extends SiteContentKey>(
@@ -84,11 +109,8 @@ async function fetchSiteContentBatch<K extends SiteContentKey>(
     };
 
   const result = {} as { [P in K]: SiteContentDataMap[P] };
-  if (error || !data) {
-    for (const k of keys) result[k] = {} as unknown as SiteContentDataMap[K];
-    return result;
-  }
-  const byId = new Map(data.map((r) => [r.id, r]));
+  if (error) throw error;
+  const byId = new Map((data ?? []).map((r) => [r.id, r]));
   for (const k of keys) {
     const row = byId.get(k);
     result[k] = mergeLocale<SiteContentDataMap[typeof k] & Record<string, unknown>>(
@@ -110,7 +132,14 @@ export async function getSiteContentBatch<K extends SiteContentKey>(
     ['site-content:batch', sortedKeys.join('|'), locale],
     { tags: sortedKeys.map((k) => tags.siteContent(k)), revalidate: REVALIDATE_SECONDS },
   );
-  return cached();
+  try {
+    return await cached();
+  } catch (error) {
+    console.error('[db/site-content] getSiteContentBatch:', error);
+    const fallback = {} as { [P in K]: SiteContentDataMap[P] };
+    for (const k of sortedKeys) fallback[k] = {} as unknown as SiteContentDataMap[K];
+    return fallback;
+  }
 }
 
 export async function saveSiteContentData<K extends SiteContentKey>(

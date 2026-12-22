@@ -86,25 +86,36 @@ export async function duplicateHotel(id: string): Promise<{ error?: string; newI
     slug = `${baseSlug}-${n}`;
   }
 
+  // The relation arrays are not columns, and id/timestamps take their defaults.
+  /* eslint-disable @typescript-eslint/no-unused-vars */
+  const {
+    id: _id, created_at: _ca, updated_at: _ua,
+    hotel_amenities, hotel_room_types, hotel_images,
+    ...fields
+  } = h;
+  /* eslint-enable @typescript-eslint/no-unused-vars */
   const { data: newH, error: ie } = await supabase.from("hotels").insert({
-    ...h, id: undefined, slug, name: `${h.name} (Copy)`, is_published: false, sort_order: (h.sort_order ?? 0) + 1,
-    created_at: undefined, updated_at: undefined,
+    ...fields, slug, name: `${h.name} (Copy)`, is_published: false, sort_order: (h.sort_order ?? 0) + 1,
   }).select("id").single();
   if (ie || !newH) return { error: ie?.message ?? "Insert failed" };
 
   const newId = newH.id;
-  const strip = ({ id: _id, hotel_id: _hid, created_at: _ca, ...rest }: Record<string, unknown>) => rest;
-  if (h.hotel_amenities?.length) {
-    const { error: ea } = await supabase.from("hotel_amenities").insert(h.hotel_amenities.map((r: Record<string, unknown>) => ({ ...strip(r), hotel_id: newId })));
-    if (ea) return { error: `Amenities copy failed: ${ea.message}` };
-  }
-  if (h.hotel_room_types?.length) {
-    const { error: er } = await supabase.from("hotel_room_types").insert(h.hotel_room_types.map((r: Record<string, unknown>) => ({ ...strip(r), hotel_id: newId, updated_at: undefined })));
-    if (er) return { error: `Room types copy failed: ${er.message}` };
-  }
-  if (h.hotel_images?.length) {
-    const { error: ei } = await supabase.from("hotel_images").insert(h.hotel_images.map((r: Record<string, unknown>) => ({ ...strip(r), hotel_id: newId })));
-    if (ei) return { error: `Images copy failed: ${ei.message}` };
+  // Omit the keys entirely: an `undefined` value in a bulk insert is written as NULL.
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const strip = ({ id: _id, hotel_id: _hid, created_at: _ca, updated_at: _ua, ...rest }: Record<string, unknown>) =>
+    ({ ...rest, hotel_id: newId });
+  const children: Array<[string, Record<string, unknown>[] | undefined, string]> = [
+    ["hotel_amenities", hotel_amenities, "Amenities"],
+    ["hotel_room_types", hotel_room_types, "Room types"],
+    ["hotel_images", hotel_images, "Images"],
+  ];
+  for (const [table, rows, label] of children) {
+    if (!rows?.length) continue;
+    const { error: ce } = await supabase.from(table).insert(rows.map(strip));
+    if (ce) {
+      await supabase.from("hotels").delete().eq("id", newId);
+      return { error: `${label} copy failed: ${ce.message}` };
+    }
   }
 
   revalidateAll([h.region]);

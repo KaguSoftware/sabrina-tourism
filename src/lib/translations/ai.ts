@@ -2,6 +2,8 @@
 
 import Groq from "groq-sdk";
 import { LOCALES, LOCALE_NAMES } from "@/i18n/locales";
+import { requireAdmin } from "@/lib/admin/auth";
+import { translationBatchSchema } from "./batch-schema";
 
 function extractJson(text: string): string {
   // Strip markdown code fences if present
@@ -23,6 +25,13 @@ export async function translateContentBatch(
   fields: Record<string, string>,
   context: string
 ): Promise<{ result?: Record<string, Record<ContentLocale, string>>; error?: string }> {
+  // Server Actions are reachable by direct POST, so check auth and input here
+  const auth = await requireAdmin();
+  if (auth.error) return auth;
+
+  const input = translationBatchSchema.safeParse({ fields, context });
+  if (!input.success) return { error: input.error.issues[0]?.message ?? "Invalid input" };
+
   const apiKey = process.env.GROQ_API_KEY;
   if (!apiKey) return { error: "GROQ_API_KEY is not set in .env.local" };
 

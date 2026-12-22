@@ -5,6 +5,7 @@ import { tags } from "@/lib/cache/tags";
 import { slugify } from "@/lib/utils/slug";
 import { HotelSchema, type HotelFormValues } from "./schema";
 import { replaceChildren } from "@/lib/admin/replace-children";
+import { carryTranslations } from "@/lib/admin/carry-translations";
 
 async function requireAuth(): Promise<{ error?: string }> {
   const supabase = await createServerClient();
@@ -52,6 +53,29 @@ export async function saveHotel(payload: HotelFormValues): Promise<{ error?: str
 
   let hotelId = data.id;
   let previousRegion: string | null = null;
+
+  // Translations live on the child rows, which are replaced below. Read them all
+  // before writing anything: carrying on after a failed read would delete them.
+  let existingAmenities: Record<string, unknown>[] = [];
+  let existingRoomTypes: Record<string, unknown>[] = [];
+  if (hotelId) {
+    const [amenities, roomTypes] = await Promise.all([
+      supabase
+        .from("hotel_amenities")
+        .select("sort_order, text, text_translations")
+        .eq("hotel_id", hotelId)
+        .order("sort_order"),
+      supabase
+        .from("hotel_room_types")
+        .select("sort_order, name, name_translations, beds_translations, size_translations, highlights_translations")
+        .eq("hotel_id", hotelId)
+        .order("sort_order"),
+    ]);
+    const readError = amenities.error ?? roomTypes.error;
+    if (readError) return { error: `Translations could not be read: ${readError.message}` };
+    existingAmenities = amenities.data ?? [];
+    existingRoomTypes = roomTypes.data ?? [];
+  }
 
   if (hotelId) {
     // Read previous region so we can invalidate the old region tag if it changed
@@ -102,34 +126,27 @@ export async function saveHotel(payload: HotelFormValues): Promise<{ error?: str
   // Every child table is replaced wholesale. replaceChildren inserts before it
   // deletes and reports failures, so a bad write can no longer wipe a hotel's
   // rooms or amenities while the editor claims the save succeeded.
-  // Translations live on the child rows, so carry them across by position.
+  const amenityRows = carryTranslations(
+    existingAmenities,
+    data.amenities.map((a, i) => ({
+      hotel_id: hotelId,
+      text: a.text,
+      is_property: false,
+      sort_order: i,
+    })),
+    ["text"],
+    ["text_translations"],
+  );
 
-  const { data: existingAmenities } = await supabase
-    .from("hotel_amenities")
-    .select("sort_order, text_translations")
-    .eq("hotel_id", hotelId)
-    .order("sort_order");
-  const amenityRows = data.amenities.map((a, i) => ({
-    hotel_id: hotelId,
-    text: a.text,
-    is_property: false,
-    sort_order: i,
-    text_translations: existingAmenities?.[i]?.text_translations ?? {},
-  }));
-
-  const { data: existingRoomTypes } = await supabase
-    .from("hotel_room_types")
-    .select("sort_order, name_translations, beds_translations, size_translations, highlights_translations")
-    .eq("hotel_id", hotelId)
-    .order("sort_order");
-  const roomTypeRows = data.room_types.map((r, i) => ({
-    hotel_id: hotelId, name: r.name, capacity: r.capacity, beds: r.beds,
-    size: r.size, image_index: r.image_index, highlights: r.highlights, sort_order: i,
-    name_translations: existingRoomTypes?.[i]?.name_translations ?? {},
-    beds_translations: existingRoomTypes?.[i]?.beds_translations ?? {},
-    size_translations: existingRoomTypes?.[i]?.size_translations ?? {},
-    highlights_translations: existingRoomTypes?.[i]?.highlights_translations ?? {},
-  }));
+  const roomTypeRows = carryTranslations(
+    existingRoomTypes,
+    data.room_types.map((r, i) => ({
+      hotel_id: hotelId, name: r.name, capacity: r.capacity, beds: r.beds,
+      size: r.size, image_index: r.image_index, highlights: r.highlights, sort_order: i,
+    })),
+    ["name"],
+    ["name_translations", "beds_translations", "size_translations", "highlights_translations"],
+  );
 
   const imageRows = data.images
     .filter((img) => img.url.trim())
@@ -142,7 +159,13 @@ export async function saveHotel(payload: HotelFormValues): Promise<{ error?: str
   ];
   for (const [table, rows, label] of children) {
     const { error } = await replaceChildren(supabase, table, "hotel_id", hotelId, rows, label);
-    if (error) return { error };
+    if (error) {
+      // Don't leave a half-empty new hotel behind; saving again would duplicate it.
+      if (!data.id) await supabase.from("hotels").delete().eq("id", hotelId);
+      // An update has already written the parent, so the cache is stale.
+      else revalidateAll(slug, [data.region, previousRegion]);
+      return { error };
+    }
   }
 
   revalidateAll(slug, [data.region, previousRegion]);

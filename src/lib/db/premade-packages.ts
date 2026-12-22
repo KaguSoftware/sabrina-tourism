@@ -329,8 +329,8 @@ async function fetchHotelsForTiers(
     .from('hotels')
     .select('id, slug, name, region, stars, description, bedroom_image, hotel_images(url, sort_order)')
     .in('id', ids);
-  if (error || !data) return new Map();
-  return new Map((data as HotelLookupRow[]).map((h) => [h.id, h]));
+  if (error) throw error;
+  return new Map(((data ?? []) as HotelLookupRow[]).map((h) => [h.id, h]));
 }
 
 async function _getAllPremadePackages({ publishedOnly = true, locale = 'en' } = {}): Promise<PremadePackagePublic[]> {
@@ -339,7 +339,7 @@ async function _getAllPremadePackages({ publishedOnly = true, locale = 'en' } = 
   let q = supabase.from('premade_packages').select(SELECT).order('sort_order');
   if (publishedOnly) q = q.eq('is_published', true);
   const { data, error } = await q;
-  if (error) { console.error('[db/premade] getAllPremadePackages:', error.message, error.code, error.details, error.hint); return []; }
+  if (error) throw error;
   const hotelsById = await fetchHotelsForTiers(supabase, data ?? []);
   return (data ?? []).map((row: unknown) => assemble(row, locale, hotelsById));
 }
@@ -356,7 +356,8 @@ async function _getPremadePackageBySlug(
   // (the voucher generator) opt back in explicitly.
   if (!includeUnpublished) q = q.eq('is_published', true);
   const { data, error } = await q.maybeSingle();
-  if (error || !data) return null;
+  if (error) throw error;
+  if (!data) return null;
   const hotelsById = await fetchHotelsForTiers(supabase, [data]);
   return assemble(data, locale, hotelsById);
 }
@@ -364,18 +365,24 @@ async function _getPremadePackageBySlug(
 async function _getAllPremadeSlugs(): Promise<string[]> {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const supabase = createAnonClient() as any;
-  const { data } = await supabase.from('premade_packages').select('slug').eq('is_published', true);
+  const { data, error } = await supabase.from('premade_packages').select('slug').eq('is_published', true);
+  if (error) throw error;
   return (data ?? []).map((r: { slug: string }) => r.slug);
 }
 
 export async function getAllPremadePackages(opts: { publishedOnly?: boolean; locale?: string } = {}): Promise<PremadePackagePublic[]> {
   const publishedOnly = opts.publishedOnly ?? true;
   const locale = opts.locale ?? 'en';
-  return unstable_cache(
-    () => _getAllPremadePackages({ publishedOnly, locale }),
-    ['premade:all', String(publishedOnly), locale],
-    { tags: [tags.premade.all()], revalidate: REVALIDATE_SECONDS },
-  )();
+  try {
+    return await unstable_cache(
+      () => _getAllPremadePackages({ publishedOnly, locale }),
+      ['premade:all', String(publishedOnly), locale],
+      { tags: [tags.premade.all(), tags.hotels.all()], revalidate: REVALIDATE_SECONDS },
+    )();
+  } catch (error) {
+    console.error('[db/premade] getAllPremadePackages:', error);
+    return [];
+  }
 }
 
 export async function getPremadePackageBySlug(
@@ -384,19 +391,29 @@ export async function getPremadePackageBySlug(
   opts: { includeUnpublished?: boolean } = {},
 ): Promise<PremadePackagePublic | null> {
   const includeUnpublished = opts.includeUnpublished ?? false;
-  return unstable_cache(
-    () => _getPremadePackageBySlug(slug, locale, includeUnpublished),
-    ['premade:bySlug', slug, locale, String(includeUnpublished)],
-    { tags: [tags.premade.bySlug(slug), tags.premade.all()], revalidate: REVALIDATE_SECONDS },
-  )();
+  try {
+    return await unstable_cache(
+      () => _getPremadePackageBySlug(slug, locale, includeUnpublished),
+      ['premade:bySlug', slug, locale, String(includeUnpublished)],
+      { tags: [tags.premade.bySlug(slug), tags.premade.all(), tags.hotels.all()], revalidate: REVALIDATE_SECONDS },
+    )();
+  } catch (error) {
+    console.error('[db/premade] getPremadePackageBySlug:', error);
+    return null;
+  }
 }
 
 export async function getAllPremadeSlugs(): Promise<string[]> {
-  return unstable_cache(
-    _getAllPremadeSlugs,
-    ['premade:slugs'],
-    { tags: [tags.premade.slugs(), tags.premade.all()], revalidate: REVALIDATE_SECONDS },
-  )();
+  try {
+    return await unstable_cache(
+      _getAllPremadeSlugs,
+      ['premade:slugs'],
+      { tags: [tags.premade.slugs(), tags.premade.all()], revalidate: REVALIDATE_SECONDS },
+    )();
+  } catch (error) {
+    console.error('[db/premade] getAllPremadeSlugs:', error);
+    return [];
+  }
 }
 
 export async function getPremadePackageRawById(id: string): Promise<PremadePackageRaw | null> {
@@ -411,15 +428,20 @@ async function _getAdminPremadePackages(): Promise<Array<{ id: string; slug: str
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const supabase = createServiceClient() as any;
   const { data, error } = await supabase.from('premade_packages').select('id,slug,name,is_published,sort_order').order('sort_order');
-  if (error) { console.error('[db/premade] getAdminPremadePackages:', error); return []; }
+  if (error) throw error;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   return (data ?? []).map((r: any) => ({ id: r.id, slug: r.slug, name: r.name, isPublished: r.is_published, sortOrder: r.sort_order }));
 }
 
 export async function getAdminPremadePackages(): Promise<Array<{ id: string; slug: string; name: string; isPublished: boolean; sortOrder: number }>> {
-  return unstable_cache(
-    () => _getAdminPremadePackages(),
-    ['premade:admin'],
-    { tags: [tags.premade.admin()], revalidate: 300 },
-  )();
+  try {
+    return await unstable_cache(
+      () => _getAdminPremadePackages(),
+      ['premade:admin'],
+      { tags: [tags.premade.admin()], revalidate: 300 },
+    )();
+  } catch (error) {
+    console.error('[db/premade] getAdminPremadePackages:', error);
+    return [];
+  }
 }

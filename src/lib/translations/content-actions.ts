@@ -44,14 +44,18 @@ export async function saveDailyTranslations(
     stopUpdates[idx][`${field}_translations`] = val;
   }
   if (Object.keys(stopUpdates).length > 0) {
-    const { data: stops } = await supabase
+    const { data: stops, error: selectError } = await supabase
       .from("daily_package_stops")
       .select("id")
       .eq("package_id", pkgId)
       .order("sort_order");
+    if (selectError) return { error: selectError.message };
     for (const [idx, update] of Object.entries(stopUpdates)) {
       const stop = stops?.[parseInt(idx)];
-      if (stop) await supabase.from("daily_package_stops").update(update).eq("id", stop.id);
+      if (stop) {
+        const { error } = await supabase.from("daily_package_stops").update(update).eq("id", stop.id);
+        if (error) return { error: error.message };
+      }
     }
   }
 
@@ -63,14 +67,18 @@ export async function saveDailyTranslations(
     includedUpdates[m[1]] = val;
   }
   if (Object.keys(includedUpdates).length > 0) {
-    const { data: includedRows } = await supabase
+    const { data: includedRows, error: selectError } = await supabase
       .from("daily_package_included")
       .select("id")
       .eq("package_id", pkgId)
       .order("sort_order");
+    if (selectError) return { error: selectError.message };
     for (const [idx, val] of Object.entries(includedUpdates)) {
       const item = includedRows?.[parseInt(idx)];
-      if (item) await supabase.from("daily_package_included").update({ text_translations: val }).eq("id", item.id);
+      if (item) {
+        const { error } = await supabase.from("daily_package_included").update({ text_translations: val }).eq("id", item.id);
+        if (error) return { error: error.message };
+      }
     }
   }
 
@@ -81,14 +89,18 @@ export async function saveDailyTranslations(
     notIncludedUpdates[m[1]] = val;
   }
   if (Object.keys(notIncludedUpdates).length > 0) {
-    const { data: notIncludedRows } = await supabase
+    const { data: notIncludedRows, error: selectError } = await supabase
       .from("daily_package_not_included")
       .select("id")
       .eq("package_id", pkgId)
       .order("sort_order");
+    if (selectError) return { error: selectError.message };
     for (const [idx, val] of Object.entries(notIncludedUpdates)) {
       const item = notIncludedRows?.[parseInt(idx)];
-      if (item) await supabase.from("daily_package_not_included").update({ text_translations: val }).eq("id", item.id);
+      if (item) {
+        const { error } = await supabase.from("daily_package_not_included").update({ text_translations: val }).eq("id", item.id);
+        if (error) return { error: error.message };
+      }
     }
   }
 
@@ -128,14 +140,18 @@ export async function savePremadeTranslations(
     dayUpdates[m[1]][`${m[2]}_translations`] = val;
   }
   if (Object.keys(dayUpdates).length > 0) {
-    const { data: days } = await supabase
+    const { data: days, error: selectError } = await supabase
       .from("premade_package_itinerary_days")
       .select("id")
       .eq("package_id", pkgId)
       .order("sort_order");
+    if (selectError) return { error: selectError.message };
     for (const [idx, update] of Object.entries(dayUpdates)) {
       const day = days?.[parseInt(idx)];
-      if (day) await supabase.from("premade_package_itinerary_days").update(update).eq("id", day.id);
+      if (day) {
+        const { error } = await supabase.from("premade_package_itinerary_days").update(update).eq("id", day.id);
+        if (error) return { error: error.message };
+      }
     }
   }
 
@@ -151,14 +167,18 @@ export async function savePremadeTranslations(
     }
   }
   if (Object.keys(tierUpdates).length) {
-    const { data: tiers } = await supabase
+    const { data: tiers, error: selectError } = await supabase
       .from("premade_package_tiers")
       .select("id")
       .eq("package_id", pkgId)
       .order("sort_order");
+    if (selectError) return { error: selectError.message };
     for (const [idx, update] of Object.entries(tierUpdates)) {
       const tier = tiers?.[parseInt(idx)];
-      if (tier) await supabase.from("premade_package_tiers").update(update).eq("id", tier.id);
+      if (tier) {
+        const { error } = await supabase.from("premade_package_tiers").update(update).eq("id", tier.id);
+        if (error) return { error: error.message };
+      }
     }
   }
 
@@ -172,18 +192,22 @@ export async function savePremadeTranslations(
   if (inclusionUpdates.length > 0) {
     const kinds = [...new Set(inclusionUpdates.map((u) => u.kind))];
     const rowsByKind = new Map<string, Array<{ id: string }>>();
-    await Promise.all(kinds.map(async (kind) => {
-      const { data } = await supabase
+    for (const kind of kinds) {
+      const { data, error } = await supabase
         .from("premade_package_inclusions")
         .select("id")
         .eq("package_id", pkgId)
         .eq("kind", kind)
         .order("sort_order");
+      if (error) return { error: error.message };
       rowsByKind.set(kind, data ?? []);
-    }));
+    }
     for (const { kind, idx, val } of inclusionUpdates) {
       const item = rowsByKind.get(kind)?.[idx];
-      if (item) await supabase.from("premade_package_inclusions").update({ text_translations: val }).eq("id", item.id);
+      if (item) {
+        const { error } = await supabase.from("premade_package_inclusions").update({ text_translations: val }).eq("id", item.id);
+        if (error) return { error: error.message };
+      }
     }
   }
 
@@ -222,14 +246,18 @@ export async function saveHotelTranslations(
     amenityUpdates[m[1]] = val;
   }
   if (Object.keys(amenityUpdates).length > 0) {
-    const { data: amenities } = await supabase
+    const { data: amenities, error: selectError } = await supabase
       .from("hotel_amenities")
       .select("id")
       .eq("hotel_id", hotelId)
       .order("sort_order");
+    if (selectError) return { error: selectError.message };
     for (const [idx, val] of Object.entries(amenityUpdates)) {
       const item = amenities?.[parseInt(idx)];
-      if (item) await supabase.from("hotel_amenities").update({ text_translations: val }).eq("id", item.id);
+      if (item) {
+        const { error } = await supabase.from("hotel_amenities").update({ text_translations: val }).eq("id", item.id);
+        if (error) return { error: error.message };
+      }
     }
   }
 
@@ -242,14 +270,18 @@ export async function saveHotelTranslations(
     roomUpdates[m[1]][`${m[2]}_translations`] = val;
   }
   if (Object.keys(roomUpdates).length > 0) {
-    const { data: rooms } = await supabase
+    const { data: rooms, error: selectError } = await supabase
       .from("hotel_room_types")
       .select("id")
       .eq("hotel_id", hotelId)
       .order("sort_order");
+    if (selectError) return { error: selectError.message };
     for (const [idx, update] of Object.entries(roomUpdates)) {
       const room = rooms?.[parseInt(idx)];
-      if (room) await supabase.from("hotel_room_types").update(update).eq("id", room.id);
+      if (room) {
+        const { error } = await supabase.from("hotel_room_types").update(update).eq("id", room.id);
+        if (error) return { error: error.message };
+      }
     }
   }
 

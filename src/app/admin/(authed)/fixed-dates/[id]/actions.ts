@@ -5,6 +5,7 @@ import { tags } from "@/lib/cache/tags";
 import { slugify } from "@/lib/utils/slug";
 import { PremadeSchema, type PremadeFormValues } from "./schema";
 import { replaceChildren } from "@/lib/admin/replace-children";
+import { carryTranslations } from "@/lib/admin/carry-translations";
 
 async function requireAuth(): Promise<{ error?: string }> {
   const supabase = await createServerClient();
@@ -85,6 +86,43 @@ export async function savePremadePackage(payload: PremadeFormValues): Promise<{ 
     storedSlug = existing?.slug ?? null;
   }
 
+  // Translations live on the child rows, which are replaced below. Read them all
+  // before writing anything: carrying on after a failed read would delete them.
+  let existingDays: Record<string, unknown>[] = [];
+  let existingTiers: Record<string, unknown>[] = [];
+  let existingIncluded: Record<string, unknown>[] = [];
+  let existingNotIncluded: Record<string, unknown>[] = [];
+  if (pkgId) {
+    const [days, tiers, included, notIncluded] = await Promise.all([
+      supabase
+        .from("premade_package_itinerary_days")
+        .select("sort_order, title, title_translations, description_translations")
+        .eq("package_id", pkgId)
+        .order("sort_order"),
+      supabase
+        .from("premade_package_tiers")
+        .select("sort_order, tier_name, tier_name_translations, vehicle_class_translations, group_size_translations, meals_included_translations, guide_languages_translations, highlights_translations")
+        .eq("package_id", pkgId)
+        .order("sort_order"),
+      supabase
+        .from("premade_package_inclusions")
+        .select("sort_order, text, text_translations")
+        .eq("package_id", pkgId).eq("kind", "included")
+        .order("sort_order"),
+      supabase
+        .from("premade_package_inclusions")
+        .select("sort_order, text, text_translations")
+        .eq("package_id", pkgId).eq("kind", "not_included")
+        .order("sort_order"),
+    ]);
+    const readError = days.error ?? tiers.error ?? included.error ?? notIncluded.error;
+    if (readError) return { error: `Translations could not be read: ${readError.message}` };
+    existingDays = days.data ?? [];
+    existingTiers = tiers.data ?? [];
+    existingIncluded = included.data ?? [];
+    existingNotIncluded = notIncluded.data ?? [];
+  }
+
   const coreFields = {
     name: data.name,
     start_date: span.start,
@@ -153,74 +191,70 @@ export async function savePremadePackage(payload: PremadeFormValues): Promise<{ 
     sort_order: i,
   }));
 
-  // Translations live on the child rows, so carry them across by position.
-  const { data: existingDays } = await supabase
-    .from("premade_package_itinerary_days")
-    .select("sort_order, title_translations, description_translations")
-    .eq("package_id", pkgId)
-    .order("sort_order");
-  const itineraryRows = [...data.itinerary]
-    .sort((a, b) => a.day_number - b.day_number)
-    .map((d, i) => ({
+  const itineraryRows = carryTranslations(
+    existingDays,
+    [...data.itinerary]
+      .sort((a, b) => a.day_number - b.day_number)
+      .map((d, i) => ({
+        package_id: pkgId,
+        day_number: d.day_number,
+        title: d.title,
+        description: d.description,
+        sort_order: i,
+      })),
+    ["title"],
+    ["title_translations", "description_translations"],
+  );
+
+  const tierRows = carryTranslations(
+    existingTiers,
+    data.tiers.map((t, i) => ({
       package_id: pkgId,
-      day_number: d.day_number,
-      title: d.title,
-      description: d.description,
+      tier_name: t.tier_name,
+      vehicle_class: t.vehicle_class,
+      accommodation: t.accommodation,
+      hotel_id: t.custom_hotel ? null : t.hotel_id ?? null,
+      custom_hotel_name: t.custom_hotel?.name.trim() ?? "",
+      custom_hotel_region: t.custom_hotel?.region.trim() ?? "",
+      custom_hotel_stars: t.custom_hotel?.stars ?? null,
+      custom_hotel_image: t.custom_hotel?.image.trim() ?? "",
+      group_size: t.group_size,
+      guide_languages: t.guide_languages,
+      meals_included: t.meals_included,
+      highlights: t.highlights,
+      price_2_people: t.price_2_people ?? null,
+      price_single_room_supplement: t.price_single_room_supplement ?? null,
+      price_per_child: t.price_per_child ?? null,
       sort_order: i,
-      title_translations: existingDays?.[i]?.title_translations ?? {},
-      description_translations: existingDays?.[i]?.description_translations ?? {},
-    }));
+    })),
+    ["tier_name"],
+    [
+      "tier_name_translations",
+      "vehicle_class_translations",
+      "group_size_translations",
+      "meals_included_translations",
+      "guide_languages_translations",
+      "highlights_translations",
+    ],
+  );
 
-  const { data: existingTiers } = await supabase
-    .from("premade_package_tiers")
-    .select("sort_order, tier_name_translations, vehicle_class_translations, group_size_translations, meals_included_translations, guide_languages_translations, highlights_translations")
-    .eq("package_id", pkgId)
-    .order("sort_order");
-  const tierRows = data.tiers.map((t, i) => ({
-    package_id: pkgId,
-    tier_name: t.tier_name,
-    vehicle_class: t.vehicle_class,
-    accommodation: t.accommodation,
-    hotel_id: t.custom_hotel ? null : t.hotel_id ?? null,
-    custom_hotel_name: t.custom_hotel?.name.trim() ?? "",
-    custom_hotel_region: t.custom_hotel?.region.trim() ?? "",
-    custom_hotel_stars: t.custom_hotel?.stars ?? null,
-    custom_hotel_image: t.custom_hotel?.image.trim() ?? "",
-    group_size: t.group_size,
-    guide_languages: t.guide_languages,
-    meals_included: t.meals_included,
-    highlights: t.highlights,
-    price_2_people: t.price_2_people ?? null,
-    price_single_room_supplement: t.price_single_room_supplement ?? null,
-    price_per_child: t.price_per_child ?? null,
-    sort_order: i,
-    tier_name_translations: existingTiers?.[i]?.tier_name_translations ?? {},
-    vehicle_class_translations: existingTiers?.[i]?.vehicle_class_translations ?? {},
-    group_size_translations: existingTiers?.[i]?.group_size_translations ?? {},
-    meals_included_translations: existingTiers?.[i]?.meals_included_translations ?? {},
-    guide_languages_translations: existingTiers?.[i]?.guide_languages_translations ?? {},
-    highlights_translations: existingTiers?.[i]?.highlights_translations ?? {},
-  }));
-
-  const { data: existingIncluded } = await supabase
-    .from("premade_package_inclusions")
-    .select("sort_order, text_translations")
-    .eq("package_id", pkgId).eq("kind", "included")
-    .order("sort_order");
-  const { data: existingNotIncluded } = await supabase
-    .from("premade_package_inclusions")
-    .select("sort_order, text_translations")
-    .eq("package_id", pkgId).eq("kind", "not_included")
-    .order("sort_order");
   const inclusionRows = [
-    ...data.included.map((item, i) => ({
-      package_id: pkgId, kind: "included", text: item.text, icon: item.icon ?? null, sort_order: i,
-      text_translations: existingIncluded?.[i]?.text_translations ?? {},
-    })),
-    ...data.not_included.map((item, i) => ({
-      package_id: pkgId, kind: "not_included", text: item.text, icon: item.icon ?? null, sort_order: i,
-      text_translations: existingNotIncluded?.[i]?.text_translations ?? {},
-    })),
+    ...carryTranslations(
+      existingIncluded,
+      data.included.map((item, i) => ({
+        package_id: pkgId, kind: "included", text: item.text, icon: item.icon ?? null, sort_order: i,
+      })),
+      ["text"],
+      ["text_translations"],
+    ),
+    ...carryTranslations(
+      existingNotIncluded,
+      data.not_included.map((item, i) => ({
+        package_id: pkgId, kind: "not_included", text: item.text, icon: item.icon ?? null, sort_order: i,
+      })),
+      ["text"],
+      ["text_translations"],
+    ),
   ];
 
   const children: Array<[string, Record<string, unknown>[], string]> = [
@@ -232,7 +266,13 @@ export async function savePremadePackage(payload: PremadeFormValues): Promise<{ 
   ];
   for (const [table, rows, label] of children) {
     const { error } = await replaceChildren(supabase, table, "package_id", pkgId, rows, label);
-    if (error) return { error };
+    if (error) {
+      // Don't leave a half-empty new tour behind; saving again would duplicate it.
+      if (!data.id) await supabase.from("premade_packages").delete().eq("id", pkgId);
+      // An update has already written the parent, so the cache is stale.
+      else revalidateAll(slug, storedSlug);
+      return { error };
+    }
   }
 
   revalidateAll(slug, storedSlug);

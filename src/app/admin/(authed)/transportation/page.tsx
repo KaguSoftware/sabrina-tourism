@@ -1,19 +1,18 @@
 import { PageHeader } from "@/components/admin/PageHeader/PageHeader";
 import { TransportationEditor } from "./TransportationEditor";
-import { createServerClient } from "@/lib/supabase/server";
+import { getSiteContentStrict } from "@/lib/db/site-content";
+import { getAirportsStrict, getVehiclesStrict } from "@/lib/db/transport";
 import { getAdminT } from "@/lib/admin/i18n";
 
 export default async function AdminTransportationPage() {
   const { t } = await getAdminT();
-  const supabase = (await createServerClient()) as any;
-
-  const [heroRes, airportsRes, vehiclesRes] = await Promise.all([
-    supabase.from("site_content").select("data").eq("id", "transport_hero").maybeSingle(),
-    supabase.from("transport_airports").select("*").order("sort_order"),
-    supabase.from("transport_vehicles").select("*").order("sort_order"),
+  const [storedHero, airports, vehicles] = await Promise.all([
+    getSiteContentStrict("transport_hero"),
+    getAirportsStrict(),
+    getVehiclesStrict(),
   ]);
 
-  const hero = heroRes.data?.data ?? {
+  const hero = Object.keys(storedHero).length ? storedHero : {
     hero_heading_top: "",
     hero_heading_em: "",
     hero_sub: "",
@@ -30,8 +29,8 @@ export default async function AdminTransportationPage() {
       />
       <TransportationEditor
         hero={hero}
-        airports={airportsRes.data ?? []}
-        vehicles={vehiclesRes.data ?? []}
+        airports={airports}
+        vehicles={vehicles}
       />
     </>
   );

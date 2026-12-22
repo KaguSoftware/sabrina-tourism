@@ -27,17 +27,21 @@ export const getUIMessages = (locale: string) =>
     { tags: [tags.ui(locale)], revalidate: 3600 }
   )();
 
-export async function loadAllUIMessages(): Promise<Record<string, Record<string, unknown>>> {
+export async function loadAllUIMessages(): Promise<{
+  data?: Record<string, Record<string, unknown>>;
+  error?: string;
+}> {
   const sb = createAnonClient() as AnyClient;
   const { data, error } = await sb.from("ui_translations").select("locale, data");
   if (error) {
     console.error("[db/ui-translations] loadAllUIMessages:", error);
+    return { error: (error as { message: string }).message };
   }
   const result: Record<string, Record<string, unknown>> = {};
   for (const row of ((data ?? []) as Array<{ locale: string; data: unknown }>)) {
     result[row.locale] = row.data as Record<string, unknown>;
   }
-  return result;
+  return { data: result };
 }
 
 export async function saveUIMessages(
@@ -53,13 +57,15 @@ export async function saveUIMessages(
 }
 
 export async function saveAllUIMessages(
-  allMessages: Record<string, Record<string, unknown>>
+  allMessages: Record<string, Record<string, unknown>>,
+  // ignoreDuplicates: only insert missing locales, leave existing rows untouched
+  { ignoreDuplicates = false }: { ignoreDuplicates?: boolean } = {}
 ): Promise<{ error?: string }> {
   const sb = createServiceClient() as AnyClient;
   const rows = Object.entries(allMessages).map(([locale, data]) => ({ locale, data }));
   const { error } = await sb
     .from("ui_translations")
-    .upsert(rows, { onConflict: "locale" });
+    .upsert(rows, { onConflict: "locale", ignoreDuplicates });
   if (error) return { error: (error as { message: string }).message };
   return {};
 }
