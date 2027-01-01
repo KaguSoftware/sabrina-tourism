@@ -44,3 +44,6 @@ next-env.d.ts
 # generated / one-off artifacts
 /backups/
 /test-results/
+
+# local worktrees
+.claude/worktrees/
